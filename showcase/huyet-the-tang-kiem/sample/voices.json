@@ -1,0 +1,17 @@
+{
+  "default_speaker": "narrator",
+  "speakers": {
+    "narrator": {
+      "vieneu_voice": "Ngọc Huyền"
+    },
+    "male_lead": {
+      "vieneu_voice": "Thiện Minh"
+    },
+    "female_lead": {
+      "vieneu_voice": "Ngọc Huyền"
+    },
+    "antagonist": {
+      "vieneu_voice": "Đức Trí"
+    }
+  }
+}

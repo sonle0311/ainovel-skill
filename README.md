@@ -14,6 +14,7 @@
 [![Video Core: motion-comic-studio](https://img.shields.io/badge/Motion%20Comic-sonle0311%2Fmotion--comic--studio-F59E0B?style=flat-square&logo=github)](https://github.com/sonle0311/motion-comic-studio)
 
 <p>
+  <a href="#-showcase-thực-tế--huyết-thề-táng-kiếm-arc-1">🎬 Showcase</a> •
   <a href="#kiến-trúc-hệ-thống">Kiến trúc</a> •
   <a href="#3-skills--5-agents">Skills & Agents</a> •
   <a href="#tối-ưu-song-ngữ-việt--anh">Việt & Anh</a> •
@@ -30,6 +31,102 @@
 > **Ghi nguồn / Upstream Credits:**
 > - Phần **động cơ viết tiểu thuyết dài kỳ** (`skills/ainovel`) được port từ kiến trúc mã nguồn mở [**`voocel/ainovel-cli`**](https://github.com/voocel/ainovel-cli) ([@voocel](https://github.com/voocel)).
 > - Phần **thiết kế nhân vật & dựng phim Motion Comic** (`skills/motion-comic-film`, `skills/story-character-design`) được port & tích hợp từ [**`sonle0311/motion-comic-studio`**](https://github.com/sonle0311/motion-comic-studio), mở rộng để dùng trực tiếp **`image-generator` có sẵn của Antigravity** (không bắt buộc chạy server ngoài) cùng tùy chọn `flow2api` / `dreamina-canvas-cli` cho video clip & TTS.
+
+---
+
+## 🎬 Showcase thực tế — *Huyết Thề Táng Kiếm* (Arc 1)
+
+Toàn bộ bộ tiên hiệp dài kỳ **6 chương (16.511 từ)** và loạt video Motion Comic dọc **1080×1920 (`9:16`, 24fps)** bên dưới được sản xuất **100% tự động** bởi hệ thống 5 Agent của `ainovel-skill` (Architect → Writer → Editor → Director), đọc thuyết minh bằng **VieNeu-TTS v3 Turbo (`Ngọc Huyền`)** và vẽ keyframe bằng **Antigravity `image-generator`** (mật độ cao **1 ảnh riêng biệt / 1 câu thoại**).
+
+<table>
+  <tr>
+    <td width="300" align="center" valign="middle">
+      <img src="./showcase/huyet-the-tang-kiem/preview.gif" width="260" alt="Huyết Thề Táng Kiếm — Motion Comic Preview" /><br/>
+      <sub><i>Montage trích từ Tập 1, Tập 3 & Tập 4 (camera pan/zoom, mưa, phụ đề tiếng Việt)</i></sub>
+    </td>
+    <td valign="top">
+      <h3>Thông số sản xuất thực tế</h3>
+      <ul>
+        <li><b>Tiểu thuyết gốc:</b> 6/6 chương Arc 1 — <b>16.511 từ</b>, điểm Editor 7 chiều tăng dần <code>8.79 → 9.30 / 10</code></li>
+        <li><b>Thuyết minh cục bộ:</b> <b>VieNeu-TTS v3 Turbo</b> giọng <code>Ngọc Huyền</code> (48kHz, trộn âm thanh <code>-14 LUFS</code> + SFX + nhạc nền)</li>
+        <li><b>Mật độ hình ảnh:</b> 8–12 tranh gốc mỗi tập (trung bình <b>5.5–6.7 giây/ảnh</b>, không lặp khung hình)</li>
+        <li><b>Thành phẩm Full HD:</b> Đã xuất bản đầy đủ trên <a href="https://github.com/sonle0311/ainovel-skill/releases/tag/showcase-v1"><b>GitHub Release <code>showcase-v1</code></b></a></li>
+      </ul>
+      <h4>Xem mẫu file thực tế sinh ra từ pipeline</h4>
+      <ul>
+        <li><a href="./showcase/huyet-the-tang-kiem/sample/ch_001.md"><code>ch_001.md</code></a> — Chương 1 tiểu thuyết (Editor 8.79/10) · <a href="https://github.com/sonle0311/ainovel-skill/releases/download/showcase-v1/huyet_the_tang_kiem_arc1.md"><b>Tải trọn bộ 6 chương (16.511 từ)</b></a></li>
+        <li><a href="./showcase/huyet-the-tang-kiem/sample/CHARACTER-DOSSIER.md"><code>CHARACTER-DOSSIER.md</code></a> — Hồ sơ nhân vật & ma trận xưng hô tiếng Việt</li>
+        <li><a href="./showcase/huyet-the-tang-kiem/sample/voices.json"><code>voices.json</code></a> · <a href="./showcase/huyet-the-tang-kiem/sample/ep_001_lines.json"><code>lines.json</code></a> · <a href="./showcase/huyet-the-tang-kiem/sample/ep_001_shots.json"><code>shots.json</code></a></li>
+      </ul>
+    </td>
+  </tr>
+</table>
+
+### 🎞️ Các tập Motion Comic Full HD (`1080×1920` · Bấm vào ảnh để xem / tải MP4)
+
+<table>
+  <tr>
+    <td align="center" width="25%">
+      <a href="https://github.com/sonle0311/ainovel-skill/releases/download/showcase-v1/ep_001.mp4">
+        <img src="./showcase/huyet-the-tang-kiem/posters/ep_001_poster.jpg" width="200" alt="Tập 1 — Huyết Thề Dưới Mưa" />
+      </a><br/>
+      <b>Tập 1: Huyết Thề Dưới Mưa</b><br/>
+      <sub>89.9s · 12 ảnh · Editor 8.79</sub><br/>
+      <a href="https://github.com/sonle0311/ainovel-skill/releases/download/showcase-v1/ep_001.mp4">▶ Xem / Tải Full HD (85 MB)</a>
+    </td>
+    <td align="center" width="25%">
+      <a href="https://github.com/sonle0311/ainovel-skill/releases/download/showcase-v1/ep_002.mp4">
+        <img src="./showcase/huyet-the-tang-kiem/posters/ep_002_poster.jpg" width="200" alt="Tập 2 — Táng Kiếm Cốc" />
+      </a><br/>
+      <b>Tập 2: Táng Kiếm Cốc</b><br/>
+      <sub>77.2s · 8 ảnh · Editor 8.86</sub><br/>
+      <a href="https://github.com/sonle0311/ainovel-skill/releases/download/showcase-v1/ep_002.mp4">▶ Xem / Tải Full HD (62 MB)</a>
+    </td>
+    <td align="center" width="25%">
+      <a href="https://github.com/sonle0311/ainovel-skill/releases/download/showcase-v1/ep_003.mp4">
+        <img src="./showcase/huyet-the-tang-kiem/posters/ep_003_poster.jpg" width="200" alt="Tập 3 — Huyết Cốt Trùng Sinh" />
+      </a><br/>
+      <b>Tập 3: Huyết Cốt Trùng Sinh</b><br/>
+      <sub>59.4s · 9 ảnh (1:1) · Editor 8.94</sub><br/>
+      <a href="https://github.com/sonle0311/ainovel-skill/releases/download/showcase-v1/ep_003.mp4">▶ Xem / Tải Full HD (47 MB)</a>
+    </td>
+    <td align="center" width="25%">
+      <a href="https://github.com/sonle0311/ainovel-skill/releases/download/showcase-v1/ep_004.mp4">
+        <img src="./showcase/huyet-the-tang-kiem/posters/ep_004_poster.jpg" width="200" alt="Tập 4 — Một Chữ Nợ" />
+      </a><br/>
+      <b>Tập 4: Một Chữ Nợ</b><br/>
+      <sub>53.3s · 8 ảnh (1:1) · Editor 9.06</sub><br/>
+      <a href="https://github.com/sonle0311/ainovel-skill/releases/download/showcase-v1/ep_004.mp4">▶ Xem / Tải Full HD (40 MB)</a>
+    </td>
+  </tr>
+</table>
+
+### 🎭 Kho tham chiếu nhân vật dùng chung (`02_cast/refs/`)
+
+<table>
+  <tr>
+    <td align="center" width="25%">
+      <img src="./showcase/huyet-the-tang-kiem/cast/tham_tich.jpg" width="190" alt="Thẩm Tịch" /><br/>
+      <b>Thẩm Tịch</b><br/>
+      <sub>Nhân vật chính · Táng Huyết Kiếm</sub>
+    </td>
+    <td align="center" width="25%">
+      <img src="./showcase/huyet-the-tang-kiem/cast/to_van_ngung.jpg" width="190" alt="Tô Vãn Ngưng" /><br/>
+      <b>Tô Vãn Ngưng</b><br/>
+      <sub>Nữ chính · Trâm Ngọc Sen Trắng</sub>
+    </td>
+    <td align="center" width="25%">
+      <img src="./showcase/huyet-the-tang-kiem/cast/lang_uyen.jpg" width="190" alt="Lăng Uyên" /><br/>
+      <b>Lăng Uyên</b><br/>
+      <sub>Chưởng môn · Sẹo Chữ Thập Xanh</sub>
+    </td>
+    <td align="center" width="25%">
+      <img src="./showcase/huyet-the-tang-kiem/cast/luc_tram.jpg" width="190" alt="Lục Trầm" /><br/>
+      <b>Lục Trầm</b><br/>
+      <sub>Kẻ đoạt Kiếm Cốt · Huyết Khế Phù</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
@@ -107,18 +204,19 @@ Mỗi bộ truyện + phim motion comic được tổ chức gọn gàng thành 
 
 ```text
 <ten-bo-truyen>/
-├── 01_novel/                     # Toàn bộ dữ liệu tiểu thuyết (chapters/, world.json, characters.json, outline.json, reviews/...)
+├── 01_novel/                     # Toàn bộ dữ liệu tiểu thuyết (chapters/, world.json, characters.json, outline.json, reviews/, meta/)
 ├── 02_cast/                      # DÙNG CHUNG CẢ BỘ (tập 1 → tập 60)
 │   ├── CHARACTER-DOSSIER.md      # Hồ sơ tạo hình & bảng xưng hô tiếng Việt
 │   ├── voices.json               # Bảng giọng đọc (mặc định ưu tiên VieNeu-TTS 'Ngọc Huyền')
 │   └── refs/                     # Ảnh tham chiếu nhân vật (tham_tich.jpg, to_van_ngung.jpg...)
-└── 03_episodes/
-    └── ep_001/
-        ├── STUDIO_BOARD.html     # Mở 1 file xem Video + Bảng Nhân Vật + Storyboard 12+ cảnh
-        ├── film.mp4              # Đúng 1 file video thành phẩm mới nhất
-        ├── script/               # project.json, lines.json, shots.json, prompts.json, sfx_prompts.json
-        ├── media/                # img/, clips/, voice/, sfx/
-        └── .build/               # File máy tự sinh (index.html, timing, cues, hi/, hyperframes/, out/)
+├── 03_episodes/
+│   └── ep_001/
+│       ├── STUDIO_BOARD.html     # Mở 1 file xem Video + Bảng Nhân Vật + Storyboard 12+ cảnh
+│       ├── film.mp4              # Đúng 1 file video thành phẩm mới nhất
+│       ├── script/               # project.json, lines.json, shots.json, prompts.json, sfx_prompts.json
+│       ├── media/                # img/, voice/, sfx/
+│       └── .build/               # File máy tự sinh (index.html, timing, cues, hi/, hyperframes/, out/)
+└── 04_exports/                   # Thành phẩm gom chung (symlink ep_001.mp4.., truyện full .md)
 ```
 
 ---

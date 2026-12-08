@@ -1,0 +1,20 @@
+[
+  {"id": "001", "speaker": "narrator",     "text": "Đêm đại điển Thanh Vân Tông, mưa lạnh quất chéo vào hàng đèn lồng trước Bạch Ngọc Đàn."},
+  {"id": "002", "speaker": "narrator",     "text": "Tô Vãn Ngưng tự tay dâng chén trà An Thần, dịu dàng bảo Thẩm Tịch uống cho ấm người.", "gap": 0.35},
+  {"id": "003", "speaker": "narrator",     "text": "Y uống cạn không chút phòng bị, chỉ kịp nghe một vị đắng chát rất khẽ nơi đầu lưỡi.", "gap": 0.35},
+  {"id": "004", "speaker": "narrator",     "text": "Vừa bước lên đài cao, sư tôn Lăng Uyên bất ngờ tung ra mật thư đen kịt, vu y câu kết Ma Vực.", "brk": 2},
+  {"id": "005", "speaker": "narrator",     "text": "Lục Trầm quỳ xuống làm chứng. Thẩm Tịch vừa vận linh lực biện bạch thì toàn thân lập tức đông cứng.", "gap": 0.35},
+  {"id": "006", "speaker": "narrator",     "text": "Tán Linh Tán trong chén trà đã phát tác. Y quỵ thẳng xuống nền đá bạch ngọc lạnh buốt.", "gap": 0.35},
+  {"id": "007", "speaker": "narrator",     "text": "Sau lưng y, Tô Vãn Ngưng đứng dưới ô giấy dầu, ánh mắt né tránh không dám nhìn thẳng.", "brk": 2},
+  {"id": "008", "speaker": "narrator",     "text": "Nàng tháo chiếc trâm sen trắng y tự tay khắc, bẻ gãy đôi ngay trước mặt ba ngàn đệ tử.", "gap": 0.35},
+  {"id": "009", "speaker": "to_van_ngung", "text": "Thẩm sư huynh, đừng trách muội. Tất cả chỉ vì đại cục Thanh Vân Tông.", "gap": 0.35},
+  {"id": "010", "speaker": "lang_uyen",    "text": "Nghiệt đồ thông ma! Hôm nay bổn tọa thu hồi Thanh Liên Kiếm Cốt, trục xuất ngươi xuống Táng Kiếm Uyên!", "brk": 2},
+  {"id": "011", "speaker": "narrator",     "text": "Áo trắng rách toạc, máu tươi nhuộm đỏ Bạch Ngọc Đàn. Thanh Liên Kiếm Cốt bị lôi sống ra ngoài.", "gap": 0.3},
+  {"id": "012", "speaker": "narrator",     "text": "Thẩm Tịch cắn nát đầu lưỡi, tuyệt không rên lên một tiếng van xin.", "gap": 0.35},
+  {"id": "013", "speaker": "narrator",     "text": "Ngay khoảnh khắc đó, tay áo Lăng Uyên trượt lên, để lộ vết sẹo hình chữ thập ánh xanh nơi cổ tay.", "brk": 2},
+  {"id": "014", "speaker": "narrator",     "text": "Vết kiếm năm xưa phụ thân y để lại trước đêm Thẩm gia bị diệt môn. Thì ra ân sư chính là hung thủ!", "gap": 0.35},
+  {"id": "015", "speaker": "tham_tich",    "text": "Lăng chưởng môn, ngươi nợ cả nhà ta!", "gap": 0.3},
+  {"id": "016", "speaker": "narrator",     "text": "Một chưởng giáng xuống đánh văng y vào vực sâu. Dưới đáy Táng Kiếm Uyên, máu y chảy thấm vào nửa thanh cổ kiếm gãy.", "brk": 2},
+  {"id": "017", "speaker": "narrator",     "text": "Lớp rỉ sét ngàn năm nứt toác, lộ ra những đường vân đỏ rực như mạch máu đang đập thình thịch.", "gap": 0.35},
+  {"id": "018", "speaker": "kiem_linh",    "text": "Đổi ký ức lấy sinh cơ, tiểu tử... muốn tận mắt xem ai giết cả nhà ngươi mười năm trước không?", "gap": 0.4}
+]
