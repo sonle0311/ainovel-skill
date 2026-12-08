@@ -58,14 +58,19 @@ def main() -> None:
     sfx_prompts = read_json(P / "sfx_prompts.json", [])
     timing = read_json(P / "timing.json", {})
 
-    # Load novel characters.json if linked via project.json -> source_novel
+    # Load novel characters.json if linked via project.json -> source_novel (or parent ../../characters.json)
     novel_chars: List[Dict[str, Any]] = []
     address_matrix: List[Dict[str, Any]] = []
     src_novel = cfg.get("source_novel")
-    if src_novel:
-        cdata = read_json(Path(src_novel) / "characters.json", {})
-        novel_chars = cdata.get("characters", [])
-        address_matrix = cdata.get("address_matrix", [])
+    char_candidates = [Path(src_novel) / "characters.json"] if src_novel else []
+    char_candidates += [P.parent.parent / "characters.json", P.parent / "characters.json"]
+    for cp in char_candidates:
+        if cp.exists():
+            cdata = read_json(cp, {})
+            novel_chars = cdata.get("characters", [])
+            address_matrix = cdata.get("address_matrix", [])
+            if novel_chars:
+                break
 
     # Fallback: scan refs/ if no novel characters.json
     if not novel_chars and (P / "refs").exists():
