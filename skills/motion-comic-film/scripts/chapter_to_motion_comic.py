@@ -158,7 +158,17 @@ def main() -> None:
     args = parser.parse_args()
 
     novel_root = Path(args.novel_dir).expanduser().resolve()
+    # Support both <series>/01_novel/ and legacy <series>/ root
+    if (novel_root / "01_novel" / "novel.json").exists():
+        series_root = novel_root
+        novel_root = novel_root / "01_novel"
+    elif novel_root.name == "01_novel":
+        series_root = novel_root.parent
+    else:
+        series_root = novel_root
+
     ch_id = f"ch_{args.chapter:03d}"
+    ep_id = f"ep_{args.chapter:03d}"
     ch_file = novel_root / "chapters" / f"{ch_id}.md"
     if not ch_file.exists():
         raise SystemExit(f"Committed chapter not found: {ch_file}")
@@ -169,19 +179,32 @@ def main() -> None:
     ch_sum = read_json(novel_root / "summaries/chapters" / f"{ch_id}.json", {})
 
     skill_root = Path(__file__).resolve().parent.parent
-    film_dir = Path(args.out).expanduser().resolve() if args.out else (novel_root / "motion_comics" / ch_id)
-    for sub in ("img", "voice", "sfx", "out", "refs", "clips"):
-        (film_dir / sub).mkdir(parents=True, exist_ok=True)
+    cast_dir = series_root / "02_cast"
+    refs_dir = cast_dir / "refs"
+    film_dir = Path(args.out).expanduser().resolve() if args.out else (series_root / "03_episodes" / ep_id)
 
-    # Copy stage renderer
-    stage_dst = film_dir / "index.html"
+    for d in (
+        refs_dir,
+        film_dir / "script",
+        film_dir / "media" / "img",
+        film_dir / "media" / "clips",
+        film_dir / "media" / "voice",
+        film_dir / "media" / "sfx",
+        film_dir / ".build" / "hi",
+        film_dir / ".build" / "out",
+        film_dir / ".build" / "hyperframes",
+    ):
+        d.mkdir(parents=True, exist_ok=True)
+
+    # Copy stage renderer into hidden .build/
+    stage_dst = film_dir / ".build" / "index.html"
     if not stage_dst.exists():
         shutil.copy(skill_root / "stage" / "index.html", stage_dst)
-    fonts_dst = film_dir / "fonts.css"
+    fonts_dst = film_dir / ".build" / "fonts.css"
     if not fonts_dst.exists():
         fonts_dst.write_text("/* optional: @font-face rules for project.json \"font\" and \"titleFont\" */\n", encoding="utf-8")
 
-    # Project config
+    # Project config -> script/project.json
     size = [1080, 1920] if args.aspect == "9:16" else [1920, 1080]
     ch_title = ch_sum.get("title") or f"Chapter {args.chapter}"
     film_title = f"{novel.get('title', 'UNTITLED')} — {ch_title}"
@@ -196,22 +219,24 @@ def main() -> None:
         "titleAt": None,
         "boil": 0.9,
     }
-    (film_dir / "project.json").write_text(json.dumps(proj_cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    (film_dir / "script" / "project.json").write_text(json.dumps(proj_cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
-    # Narration lines
+    # Narration lines -> script/lines.json
     prose = ch_file.read_text(encoding="utf-8")
     lines = split_prose_to_lines(prose)
-    lines_path = film_dir / "lines.json"
+    lines_path = film_dir / "script" / "lines.json"
     if args.force or not lines_path.exists():
         lines_path.write_text(json.dumps(lines, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
-    # Character dossier
+    # Shared Character Dossier -> 02_cast/CHARACTER-DOSSIER.md
     present_chars = ch_sum.get("characters_present", [])
     dossier_md = build_dossier(novel, world, characters, present_chars)
-    (film_dir / "CHARACTER-DOSSIER.md").write_text(dossier_md, encoding="utf-8")
+    dossier_path = cast_dir / "CHARACTER-DOSSIER.md"
+    if args.force or not dossier_path.exists():
+        dossier_path.write_text(dossier_md, encoding="utf-8")
 
-    # Starter prompts.json & shots.json
-    ref_list = [f"refs/{slugify(name)}.png" for name in present_chars[:3]]
+    # Starter prompts.json & shots.json -> script/
+    ref_list = [f"../../02_cast/refs/{slugify(name)}.jpg" for name in present_chars[:3]]
     aspect_label = "Vertical 9:16" if args.aspect == "9:16" else "Widescreen 16:9"
     shots_prompts: List[Dict[str, Any]] = []
     shots_timeline: List[Dict[str, Any]] = []
@@ -227,7 +252,7 @@ def main() -> None:
             "line": chunk[0]["id"],
             "refs": ref_list,
             "scene": f"[Refine visual beat from narration] {excerpt}",
-            "motion_type": "still",  # change to 'i2v' for hero video clips (Veo/Omni/Dreamina)
+            "motion_type": "still",
         })
         shots_timeline.append({
             "img": shot_name,
@@ -254,15 +279,16 @@ def main() -> None:
         "shots": shots_prompts,
         "variants": [],
     }
-    prompts_path = film_dir / "prompts.json"
+    prompts_path = film_dir / "script" / "prompts.json"
     if args.force or not prompts_path.exists():
         prompts_path.write_text(json.dumps(prompts_data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
-    shots_path = film_dir / "shots.json"
+    shots_path = film_dir / "script" / "shots.json"
     if args.force or not shots_path.exists():
         shots_path.write_text(json.dumps(shots_timeline, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
-    voices_path = film_dir / "voices.json"
+    # Shared voices.json -> 02_cast/voices.json (VieNeu-TTS priority for Vietnamese)
+    voices_path = cast_dir / "voices.json"
     if args.force or not voices_path.exists():
         is_vi = novel.get("language", "vi") == "vi"
         voices_default = {
@@ -278,6 +304,8 @@ def main() -> None:
 
     print(json.dumps({
         "ok": True,
+        "series_root": str(series_root),
+        "cast_dir": str(cast_dir),
         "film_dir": str(film_dir),
         "chapter": args.chapter,
         "title": film_title,
@@ -285,10 +313,10 @@ def main() -> None:
         "initial_shots_count": len(shots_prompts),
         "characters_detected": present_chars,
         "next_steps": [
-            "1. Review and tighten lines.json for spoken rhythm (VI/EN).",
-            "2. Generate cast reference images in refs/ using Antigravity `image-generator` (or `flow2api` / `dreamina-canvas-cli`).",
-            "3. Refine prompts.json scenes & pose variants, then generate stills into img/ (and optional hero video clips into clips/).",
-            "4. Record/synthesize voice/<id>.wav, run timeline.py -> prep_images.py -> render.mjs -> mix.py -> film.mp4.",
+            "1. Generate Cast References into 02_cast/refs/<slug>.jpg FIRST and run studio_board.py for user approval.",
+            "2. Tighten script/lines.json & script/prompts.json, then generate 1 unique image every 5-7s into media/img/.",
+            "3. Run tts_generate.py (VieNeu-TTS default) -> sfx_generate.py -> timeline.py -> prep_images.py -> render.mjs -> mix.py -> film.mp4.",
+            "4. Run studio_board.py again to refresh STUDIO_BOARD.html.",
         ],
     }, ensure_ascii=False, indent=2))
 

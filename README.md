@@ -101,6 +101,28 @@ flowchart LR
 
 ---
 
+## Cấu trúc thư mục Dự án Chuẩn Studio (3 Tầng)
+
+Mỗi bộ truyện + phim motion comic được tổ chức gọn gàng thành **3 tầng rõ ràng** (dùng chung 1 kho nhân vật cho toàn bộ 60 tập, ẩn toàn bộ file kỹ thuật vào `.build/`):
+
+```text
+<ten-bo-truyen>/
+├── 01_novel/                     # Toàn bộ dữ liệu tiểu thuyết (chapters/, world.json, characters.json, outline.json, reviews/...)
+├── 02_cast/                      # DÙNG CHUNG CẢ BỘ (tập 1 → tập 60)
+│   ├── CHARACTER-DOSSIER.md      # Hồ sơ tạo hình & bảng xưng hô tiếng Việt
+│   ├── voices.json               # Bảng giọng đọc (mặc định ưu tiên VieNeu-TTS 'Ngọc Huyền')
+│   └── refs/                     # Ảnh tham chiếu nhân vật (tham_tich.jpg, to_van_ngung.jpg...)
+└── 03_episodes/
+    └── ep_001/
+        ├── STUDIO_BOARD.html     # Mở 1 file xem Video + Bảng Nhân Vật + Storyboard 12+ cảnh
+        ├── film.mp4              # Đúng 1 file video thành phẩm mới nhất
+        ├── script/               # project.json, lines.json, shots.json, prompts.json, sfx_prompts.json
+        ├── media/                # img/, clips/, voice/, sfx/
+        └── .build/               # File máy tự sinh (index.html, timing, cues, hi/, hyperframes/, out/)
+```
+
+---
+
 ## Cài đặt / Installation
 
 ### 1. Claude Code (Plugin đầy đủ — 3 Skills + 5 Subagents)

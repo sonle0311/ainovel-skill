@@ -24,10 +24,17 @@ Everything is built in a project folder. Scripts live in `${CLAUDE_SKILL_DIR}/sc
 If the story was written with the `ainovel` skill, skip manual scaffolding and run:
 
 ```sh
-python3 <skill-dir>/scripts/chapter_to_motion_comic.py <novel_dir> --chapter <N> [--aspect 9:16|16:9]
+python3 <skill-dir>/scripts/chapter_to_motion_comic.py <series_dir> --chapter <N> [--aspect 9:16|16:9]
 ```
 
-This reads `chapters/ch_NNN.md`, `characters.json` (including Vietnamese *xưng hô* table), `world.json`, and `summaries/chapters/ch_NNN.json`, creating `<novel_dir>/motion_comics/ch_NNN/` pre-filled with `index.html`, `project.json`, `lines.json`, `CHARACTER-DOSSIER.md`, `prompts.json`, and `shots.json`.
+This creates the clean **3-Tier Studio Layout**:
+- `<series_dir>/01_novel/` — Novel source (`chapters/`, `characters.json`, `world.json`, `outline.json`, `reviews/`)
+- `<series_dir>/02_cast/` — **Series-wide shared Cast Bible** (`CHARACTER-DOSSIER.md`, `voices.json`, `refs/<slug>.jpg` reused across all episodes!)
+- `<series_dir>/03_episodes/ep_NNN/` — Clean episode workspace:
+  - `STUDIO_BOARD.html` (1-click visual dashboard) & `film.mp4` (single active deliverable)
+  - `script/` (`project.json`, `lines.json`, `shots.json`, `prompts.json`, `sfx_prompts.json`)
+  - `media/` (`img/`, `clips/`, `voice/`, `sfx/`)
+  - `.build/` (hidden machine artifacts: `index.html`, `timing.json`, `cues.json`, `sfx.json`, `hi/`, `hyperframes/`, `out/`)
 
 ## Generating Images & Video Clips with Antigravity
 

@@ -49,21 +49,27 @@ def main() -> None:
     ap.add_argument("film_dir", help="Path to motion-comic project directory")
     args = ap.parse_args()
 
-    P = Path(args.film_dir).expanduser().resolve()
-    cfg = read_json(P / "project.json", {})
-    lines = read_json(P / "lines.json", [])
-    shots = read_json(P / "shots.json", [])
-    prompts_cfg = read_json(P / "prompts.json", {})
-    voices_cfg = read_json(P / "voices.json", {})
-    sfx_prompts = read_json(P / "sfx_prompts.json", [])
-    timing = read_json(P / "timing.json", {})
+    import os, sys
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from layout import resolve_episode
+    E = resolve_episode(args.film_dir)
+    P = E.root
+    cfg = read_json(E.project_json, {})
+    lines = read_json(E.lines_json, [])
+    shots = read_json(E.shots_json, [])
+    prompts_cfg = read_json(E.prompts_json, {})
+    voices_cfg = read_json(E.voices_json, {})
+    sfx_prompts = read_json(E.sfx_prompts_json, [])
+    timing = read_json(E.timing_json, {})
 
-    # Load novel characters.json if linked via project.json -> source_novel (or parent ../../characters.json)
+    # Load novel characters.json if linked via project.json -> source_novel or 01_novel
     novel_chars: List[Dict[str, Any]] = []
     address_matrix: List[Dict[str, Any]] = []
     src_novel = cfg.get("source_novel")
     char_candidates = [Path(src_novel) / "characters.json"] if src_novel else []
-    char_candidates += [P.parent.parent / "characters.json", P.parent / "characters.json"]
+    if E.novel_dir:
+        char_candidates.append(E.novel_dir / "characters.json")
+    char_candidates += [P.parent.parent / "01_novel" / "characters.json", P.parent.parent / "characters.json", P.parent / "characters.json"]
     for cp in char_candidates:
         if cp.exists():
             cdata = read_json(cp, {})
@@ -72,11 +78,13 @@ def main() -> None:
             if novel_chars:
                 break
 
-    # Fallback: scan refs/ if no novel characters.json
-    if not novel_chars and (P / "refs").exists():
-        for rf in sorted((P / "refs").glob("*")):
+    if not novel_chars and E.refs_dir.exists():
+        for rf in sorted(E.refs_dir.glob("*")):
             if rf.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp"):
                 novel_chars.append({"name": rf.stem.replace("_", " ").title(), "role": "cast"})
+
+    refs_rel = os.path.relpath(E.refs_dir, P).replace("\\", "/")
+    img_rel = os.path.relpath(E.img_dir, P).replace("\\", "/")
 
     # Map lines by id & index
     line_ids = [l["id"] for l in lines]
@@ -93,13 +101,13 @@ def main() -> None:
     for c in novel_chars:
         name = c.get("name", "Unknown")
         slug = slugify(name)
-        ref_file = find_media(P / "refs", slug)
+        ref_file = find_media(E.refs_dir, slug)
         if ref_file:
             ready_refs += 1
-            img_html = f'<img src="refs/{html.escape(ref_file)}" alt="{html.escape(name)}" />'
+            img_html = f'<img src="{html.escape(refs_rel)}/{html.escape(ref_file)}" alt="{html.escape(name)}" />'
             badge = '<span class="badge ok">REF READY</span>'
         else:
-            img_html = '<div class="missing">Chưa gen ảnh Ref<br/><code>refs/' + html.escape(slug) + '.jpg</code></div>'
+            img_html = '<div class="missing">Chưa gen ảnh Ref<br/><code>' + html.escape(refs_rel) + '/' + html.escape(slug) + '.jpg</code></div>'
             badge = '<span class="badge warn">MISSING REF</span>'
 
         spk = speakers_map.get(slug, {})
@@ -133,13 +141,13 @@ def main() -> None:
             i1 = line_ids.index(next_line) if (next_line and next_line in line_ids) else len(lines)
             shot_lines = lines[i0:i1]
 
-        found = find_media(P / "img", img_name)
+        found = find_media(E.img_dir, img_name)
         if found:
             ready_shots += 1
-            img_html = f'<img src="img/{html.escape(found)}" alt="{html.escape(img_name)}" />'
+            img_html = f'<img src="{html.escape(img_rel)}/{html.escape(found)}" alt="{html.escape(img_name)}" />'
             badge = '<span class="badge ok">READY</span>'
         else:
-            img_html = f'<div class="missing">Chưa gen ảnh<br/><code>img/{html.escape(img_name)}.jpg</code></div>'
+            img_html = f'<div class="missing">Chưa gen ảnh<br/><code>{html.escape(img_rel)}/{html.escape(img_name)}.jpg</code></div>'
             badge = '<span class="badge err">MISSING</span>'
 
         # Effects & SFX tags

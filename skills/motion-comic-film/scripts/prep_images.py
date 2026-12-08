@@ -6,7 +6,9 @@ image services stamp there (needs Pillow; skipped without it or with --no-patch)
 of ten images each for review. Look at the result at full size too: a contact sheet hides blur.
 """
 import pathlib, subprocess, sys
-P = pathlib.Path(sys.argv[1]); img = P / 'img'; hi = img / 'hi'; hi.mkdir(parents=True, exist_ok=True); (P / 'out').mkdir(exist_ok=True)
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from layout import resolve_episode
+E = resolve_episode(sys.argv[1]); P = E.root; img = E.img_dir; hi = E.hi_dir; hi.mkdir(parents=True, exist_ok=True); E.out_dir.mkdir(parents=True, exist_ok=True)
 files = sorted(p for p in img.iterdir() if p.is_file() and not p.name.startswith('.') and p.suffix.lower() in ('.jpg', '.jpeg', '.png', '.webp'))
 try:
     from PIL import Image, ImageFilter, ImageDraw

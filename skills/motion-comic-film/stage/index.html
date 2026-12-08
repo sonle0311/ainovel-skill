@@ -14,17 +14,20 @@ const ss = x => x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x), seg = (t, a, b) =
 const hash = n => { const s = Math.sin(n * 127.1) * 43758.5453; return s - Math.floor(s); };
 const J = async f => (await fetch(f)).json();
 async function boot() {
-  P = await J('project.json'); [W, H] = P.size || [1080, 1920]; C.width = W; C.height = H;
+  const TIERED = location.pathname.includes('/.build/');
+  const SDIR = TIERED ? '../script/' : '';
+  const HIDIR = TIERED ? 'hi/' : 'img/hi/';
+  P = await J(SDIR + 'project.json'); [W, H] = P.size || [1080, 1920]; C.width = W; C.height = H;
   const mk = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; return c; };
   LA = mk(); LB = mk(); LAx = LA.getContext('2d'); LBx = LB.getContext('2d');
   P.font = P.font || 'Helvetica Neue, Arial, sans-serif'; P.titleFont = P.titleFont || 'Georgia, serif';
   await Promise.all([`600 ${46}px ${P.font}`, `700 150px ${P.titleFont}`].map(f => document.fonts.load(f, P.title || 'A').catch(() => 0)));
   const tm = await J('timing.json'); window.DUR = tm.dur; for (const [id, v] of Object.entries(tm.lines)) T0[id] = v.t;
-  CUES = await J('cues.json'); SH = await J('shots.json');
+  CUES = await J('cues.json'); SH = await J(SDIR + 'shots.json');
   SH.forEach((s, i) => { s.t0 = i === 0 ? 0 : T0[s.line] - (P.lead ?? .35) + (s.dt || 0); });
   SH.forEach((s, i) => { s.t1 = i + 1 < SH.length ? SH[i + 1].t0 : window.DUR; });
   const names = [...new Set(SH.flatMap(s => [s.img, s.alt && s.alt.img].filter(Boolean)))];
-  await Promise.all(names.map(n => new Promise(r => { const im = new Image(); im.onload = r; im.onerror = () => { console.error('missing image', n); r(); }; im.src = 'img/hi/' + n + '.jpg'; IM[n] = im; })));
+  await Promise.all(names.map(n => new Promise(r => { const im = new Image(); im.onload = r; im.onerror = () => { console.error('missing image', n); r(); }; im.src = HIDIR + n + '.jpg'; IM[n] = im; })));
   P.end = CUES.length ? CUES[CUES.length - 1].t1 + 2.2 : window.DUR - 4;
   window.render(0); window.READY = true;
 }

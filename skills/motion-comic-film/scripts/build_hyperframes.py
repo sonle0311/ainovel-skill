@@ -133,11 +133,14 @@ def main() -> None:
     ap.add_argument("project", help="Path to motion-comic project directory")
     args = ap.parse_args()
 
-    P = Path(args.project).expanduser().resolve()
-    cfg = json.loads((P / "project.json").read_text(encoding="utf-8"))
-    tm = json.loads((P / "timing.json").read_text(encoding="utf-8"))
-    cues = json.loads((P / "cues.json").read_text(encoding="utf-8"))
-    raw_shots = json.loads((P / "shots.json").read_text(encoding="utf-8"))
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from layout import resolve_episode
+    E = resolve_episode(args.project)
+    cfg = json.loads(E.project_json.read_text(encoding="utf-8"))
+    tm = json.loads(E.timing_json.read_text(encoding="utf-8"))
+    cues = json.loads(E.cues_json.read_text(encoding="utf-8"))
+    raw_shots = json.loads(E.shots_json.read_text(encoding="utf-8"))
 
     dur = float(tm["dur"])
     lines_tm = tm["lines"]
@@ -151,7 +154,7 @@ def main() -> None:
         s["t1"] = resolved_shots[i + 1]["t0"] if i + 1 < len(resolved_shots) else round(dur, 3)
 
     w, h = cfg.get("size", [1080, 1920])
-    hf_dir = P / "hyperframes"
+    hf_dir = E.hyperframes_dir
     hf_dir.mkdir(parents=True, exist_ok=True)
 
     payload = {"dur": dur, "shots": resolved_shots, "cues": cues}
@@ -161,6 +164,8 @@ def main() -> None:
         h=h,
         data_json=json.dumps(payload, ensure_ascii=False),
     )
+    if E.is_tiered:
+        html = html.replace("'../img/hi/'", "'../hi/'").replace("'../' + s.video", "'../../' + s.video")
     (hf_dir / "index.html").write_text(html, encoding="utf-8")
     (hf_dir / "hyperframes.json").write_text(json.dumps({
         "entry": "index.html",
@@ -169,7 +174,7 @@ def main() -> None:
         "fps": 24,
         "duration": dur,
         "audio": "../out/mix.wav",
-        "output": "../film_hyperframes.mp4",
+        "output": "../../film_hyperframes.mp4" if E.is_tiered else "../film_hyperframes.mp4",
     }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     print(json.dumps({

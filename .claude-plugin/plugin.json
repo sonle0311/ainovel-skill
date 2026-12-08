@@ -1,7 +1,7 @@
 {
   "name": "ainovel",
   "displayName": "AI Novel & Motion Comic Studio (VI / EN)",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "End-to-end novel writing and motion-comic video studio (VI/EN): ported from voocel/ainovel-cli and sonle0311/motion-comic-studio with Rolling Arc planning, 7-dimension evidence-based reviews, cast design, image/video generation, and automated MP4 rendering.",
   "author": {
     "name": "sonle0311",

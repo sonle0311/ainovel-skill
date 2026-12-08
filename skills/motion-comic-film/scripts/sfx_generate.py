@@ -140,20 +140,24 @@ def main() -> None:
     ap.add_argument("--force", action="store_true")
     args = ap.parse_args()
 
-    P = Path(args.project).expanduser().resolve()
-    prompts_path = P / "sfx_prompts.json"
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from layout import resolve_episode
+    E = resolve_episode(args.project)
+    prompts_path = E.sfx_prompts_json
     if not prompts_path.exists():
         raise SystemExit(f"Missing {prompts_path}")
 
     items: List[Dict[str, Any]] = json.loads(prompts_path.read_text(encoding="utf-8"))
     provider = detect_provider(args.provider)
-    (P / "sfx").mkdir(parents=True, exist_ok=True)
+    E.sfx_dir.mkdir(parents=True, exist_ok=True)
+    E.build_dir.mkdir(parents=True, exist_ok=True)
 
     sfx_manifest: List[Dict[str, Any]] = []
     generated = 0
     for item in items:
         name = item["name"]
-        wav = P / "sfx" / f"{name}.wav"
+        wav = E.sfx_dir / f"{name}.wav"
         dur = float(item.get("dur", 2.0))
         if not wav.exists() or args.force:
             if provider == "stable-audio":
@@ -164,14 +168,15 @@ def main() -> None:
                 synth_procedural(item.get("preset", "wind_whoosh"), dur, wav)
             generated += 1
 
+        rel_sfx = f"media/sfx/{name}.wav" if E.is_tiered else f"sfx/{name}.wav"
         sfx_manifest.append({
-            "file": f"sfx/{name}.wav",
+            "file": rel_sfx,
             "at": item["at"],
             "dt": float(item.get("dt", 0.0)),
             "db": float(item.get("db", -6.0)),
         })
 
-    (P / "sfx.json").write_text(json.dumps(sfx_manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    E.sfx_json.write_text(json.dumps(sfx_manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({
         "ok": True,
         "provider": provider,

@@ -185,13 +185,15 @@ def main() -> None:
     ap.add_argument("--force", action="store_true", help="Regenerate existing voice/<id>.wav files")
     args = ap.parse_args()
 
-    P = Path(args.project).expanduser().resolve()
-    lines_path = P / "lines.json"
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from layout import resolve_episode
+    E = resolve_episode(args.project)
+    lines_path = E.lines_json
     if not lines_path.exists():
         raise SystemExit(f"Missing {lines_path}")
 
     lines = json.loads(lines_path.read_text(encoding="utf-8"))
-    voices_cfg = json.loads((P / "voices.json").read_text(encoding="utf-8")) if (P / "voices.json").exists() else {}
+    voices_cfg = json.loads(E.voices_json.read_text(encoding="utf-8")) if E.voices_json.exists() else {}
     default_spk = voices_cfg.get("default_speaker", "narrator")
     speakers = voices_cfg.get("speakers", {})
 
@@ -202,14 +204,14 @@ def main() -> None:
         if vpy is not None:
             res = subprocess.run([str(vpy), str(Path(__file__).resolve()), *sys.argv[1:]])
             sys.exit(res.returncode)
-    (P / "voice").mkdir(parents=True, exist_ok=True)
-    (P / "out").mkdir(parents=True, exist_ok=True)
+    E.voice_dir.mkdir(parents=True, exist_ok=True)
+    E.out_dir.mkdir(parents=True, exist_ok=True)
 
     generated = 0
     skipped = 0
     for item in lines:
         lid = item["id"]
-        wav = P / "voice" / f"{lid}.wav"
+        wav = E.voice_dir / f"{lid}.wav"
         if wav.exists() and not args.force:
             skipped += 1
             continue
@@ -217,7 +219,7 @@ def main() -> None:
         spk_name = item.get("speaker", default_spk)
         spk_cfg = speakers.get(spk_name, {})
         ext = ".aiff" if provider == "macos" else (".mp3" if provider == "edge" else ".wav")
-        raw = P / "out" / f".tts_raw_{lid}{ext}"
+        raw = E.out_dir / f".tts_raw_{lid}{ext}"
 
         if provider == "vieneu":
             synth_vieneu(item["text"], raw, spk_cfg, args.api_url)
