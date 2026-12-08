@@ -1,0 +1,210 @@
+#!/usr/bin/env python3
+"""
+Multi-Provider, Multi-Speaker TTS Generator for motion-comic-film V2.
+
+Reads `<project>/lines.json` (optional `"speaker"` key per line) and optional
+`<project>/voices.json`, generates `<project>/voice/<id>.wav` (48kHz mono WAV,
+silence-trimmed) ready for `timeline.py`.
+
+Supported providers (`--provider`):
+  - auto       : Picks best available: vieneu -> qwen3-mlx -> edge -> macos
+  - vieneu     : VieNeu-TTS (pnnbao97/VieNeu-TTS) local Python SDK or HTTP server
+  - qwen3-mlx  : Qwen3-TTS Apple Silicon MLX (kapi2800/qwen3-tts-apple-silicon) or HTTP server
+  - edge       : Microsoft Neural TTS via `edge-tts` (vi-VN-NamMinhNeural / HoaiMyNeural)
+  - macos      : Built-in macOS `say` (offline zero-deps) + ffmpeg per-speaker pitch/tempo shaping
+
+Example `<project>/voices.json`:
+{
+  "default_speaker": "narrator",
+  "speakers": {
+    "narrator":     {"vieneu_ref": "voices/narrator.wav", "qwen_prompt": "Deep calm storyteller", "edge_voice": "vi-VN-NamMinhNeural", "macos_voice": "Linh", "rate": 182, "pitch_semitones": -1.5},
+    "tham_tich":    {"vieneu_ref": "voices/hero.wav",     "qwen_prompt": "Young resolute male",   "edge_voice": "vi-VN-NamMinhNeural", "macos_voice": "Linh", "rate": 178, "pitch_semitones": -3.0},
+    "to_van_ngung": {"vieneu_ref": "voices/female.wav",   "qwen_prompt": "Soft trembling female", "edge_voice": "vi-VN-HoaiMyNeural",  "macos_voice": "Linh", "rate": 172, "pitch_semitones": 1.2},
+    "lang_uyen":    {"vieneu_ref": "voices/villain.wav",  "qwen_prompt": "Cold regal elder male", "edge_voice": "vi-VN-NamMinhNeural", "macos_voice": "Linh", "rate": 168, "pitch_semitones": -4.5},
+    "kiem_linh":    {"vieneu_ref": "voices/spirit.wav",   "qwen_prompt": "Ancient raspy whisper", "edge_voice": "vi-VN-NamMinhNeural", "macos_voice": "Linh", "rate": 165, "pitch_semitones": -5.5, "reverb": true}
+  }
+}
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import json
+import shutil
+import subprocess
+import sys
+import urllib.request
+from pathlib import Path
+from typing import Any, Dict, Optional
+
+
+def has_module(name: str) -> bool:
+    return importlib.util.find_spec(name) is not None
+
+
+def detect_provider(preferred: str, api_url: Optional[str]) -> str:
+    if preferred != "auto":
+        return preferred
+    if api_url:
+        return "vieneu"
+    if has_module("vieneu"):
+        return "vieneu"
+    if has_module("mlx_audio") or has_module("qwen_tts"):
+        return "qwen3-mlx"
+    if shutil.which("edge-tts") or has_module("edge_tts"):
+        return "edge"
+    if shutil.which("say"):
+        return "macos"
+    raise SystemExit("No TTS provider available. Install `vieneu`, `qwen3-tts-apple-silicon`, or `edge-tts`.")
+
+
+def normalize_wav(src: Path, dst: Path, pitch_semitones: float = 0.0, reverb: bool = False) -> None:
+    """Converts audio to 48kHz mono WAV, trims silence, and applies optional character voice shaping."""
+    filters = []
+    if abs(pitch_semitones) > 0.05:
+        factor = 2 ** (pitch_semitones / 12.0)
+        # Preserve tempo while shifting pitch via asetrate + atempo
+        filters.append(f"asetrate=48000*{factor:.5f},aresample=48000,atempo={1.0 / factor:.5f}")
+    if reverb:
+        filters.append("aecho=0.8:0.7:45|90:0.35|0.22")
+    filters.append(
+        "silenceremove=start_periods=1:start_threshold=-45dB:"
+        "stop_periods=-1:stop_duration=0.14:stop_threshold=-45dB"
+    )
+    subprocess.run([
+        "ffmpeg", "-loglevel", "error", "-y", "-i", str(src),
+        "-af", ",".join(filters),
+        "-ar", "48000", "-ac", "1", str(dst),
+    ], check=True)
+
+
+def synth_vieneu(text: str, out_raw: Path, spk_cfg: Dict[str, Any], api_url: Optional[str]) -> None:
+    if api_url:
+        payload = json.dumps({
+            "text": text,
+            "ref_audio": spk_cfg.get("vieneu_ref"),
+            "ref_text": spk_cfg.get("vieneu_ref_text", ""),
+        }).encode("utf-8")
+        req = urllib.request.Request(api_url, data=payload, headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=120) as resp:
+            out_raw.write_bytes(resp.read())
+        return
+
+    from vieneu import Vieneu  # type: ignore
+    tts = getattr(synth_vieneu, "_engine", None)
+    if tts is None:
+        tts = Vieneu()
+        setattr(synth_vieneu, "_engine", tts)
+    ref_audio = spk_cfg.get("vieneu_ref")
+    ref_text = spk_cfg.get("vieneu_ref_text")
+    kwargs: Dict[str, Any] = {"text": text}
+    if ref_audio and Path(ref_audio).exists():
+        kwargs["ref_audio"] = str(ref_audio)
+        if ref_text:
+            kwargs["ref_text"] = ref_text
+    audio = tts.infer(**kwargs)
+    tts.save(audio, str(out_raw))
+
+
+def synth_qwen3_mlx(text: str, out_raw: Path, spk_cfg: Dict[str, Any], api_url: Optional[str]) -> None:
+    if api_url:
+        payload = json.dumps({
+            "text": text,
+            "voice_prompt": spk_cfg.get("qwen_prompt", "Calm dramatic storyteller"),
+            "ref_audio": spk_cfg.get("qwen_ref"),
+        }).encode("utf-8")
+        req = urllib.request.Request(api_url, data=payload, headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=180) as resp:
+            out_raw.write_bytes(resp.read())
+        return
+
+    # Local MLX CLI / Python integration
+    cli = shutil.which("mlx_audio.tts.generate") or shutil.which("qwen3-tts")
+    if cli:
+        cmd = [cli, "--text", text, "--output", str(out_raw)]
+        if spk_cfg.get("qwen_prompt"):
+            cmd += ["--instruct", spk_cfg["qwen_prompt"]]
+        subprocess.run(cmd, check=True)
+        return
+    raise SystemExit(
+        "Qwen3-TTS MLX not found in PATH. Clone https://github.com/kapi2800/qwen3-tts-apple-silicon "
+        "or pass --api-url pointing to your local Qwen3-TTS server."
+    )
+
+
+def synth_edge(text: str, out_raw: Path, spk_cfg: Dict[str, Any]) -> None:
+    voice = spk_cfg.get("edge_voice", "vi-VN-NamMinhNeural")
+    rate = spk_cfg.get("edge_rate", "+0%")
+    cmd = ["edge-tts", "--voice", voice, "--rate", rate, "--text", text, "--write-media", str(out_raw)]
+    subprocess.run(cmd, check=True)
+
+
+def synth_macos(text: str, out_raw: Path, spk_cfg: Dict[str, Any]) -> None:
+    voice = spk_cfg.get("macos_voice", "Linh")
+    rate = str(spk_cfg.get("rate", 182))
+    subprocess.run(["say", "-v", voice, "-r", rate, "-o", str(out_raw), text], check=True)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="Multi-provider TTS generator for motion-comic-film")
+    ap.add_argument("project", help="Path to motion-comic project directory")
+    ap.add_argument("--provider", default="auto", choices=["auto", "vieneu", "qwen3-mlx", "edge", "macos"])
+    ap.add_argument("--api-url", default=None, help="Optional local HTTP endpoint for VieNeu-TTS or Qwen3-TTS server")
+    ap.add_argument("--force", action="store_true", help="Regenerate existing voice/<id>.wav files")
+    args = ap.parse_args()
+
+    P = Path(args.project).expanduser().resolve()
+    lines_path = P / "lines.json"
+    if not lines_path.exists():
+        raise SystemExit(f"Missing {lines_path}")
+
+    lines = json.loads(lines_path.read_text(encoding="utf-8"))
+    voices_cfg = json.loads((P / "voices.json").read_text(encoding="utf-8")) if (P / "voices.json").exists() else {}
+    default_spk = voices_cfg.get("default_speaker", "narrator")
+    speakers = voices_cfg.get("speakers", {})
+
+    provider = detect_provider(args.provider, args.api_url)
+    (P / "voice").mkdir(parents=True, exist_ok=True)
+    (P / "out").mkdir(parents=True, exist_ok=True)
+
+    generated = 0
+    skipped = 0
+    for item in lines:
+        lid = item["id"]
+        wav = P / "voice" / f"{lid}.wav"
+        if wav.exists() and not args.force:
+            skipped += 1
+            continue
+
+        spk_name = item.get("speaker", default_spk)
+        spk_cfg = speakers.get(spk_name, {})
+        ext = ".aiff" if provider == "macos" else (".mp3" if provider == "edge" else ".wav")
+        raw = P / "out" / f".tts_raw_{lid}{ext}"
+
+        if provider == "vieneu":
+            synth_vieneu(item["text"], raw, spk_cfg, args.api_url)
+        elif provider == "qwen3-mlx":
+            synth_qwen3_mlx(item["text"], raw, spk_cfg, args.api_url)
+        elif provider == "edge":
+            synth_edge(item["text"], raw, spk_cfg)
+        else:
+            synth_macos(item["text"], raw, spk_cfg)
+
+        pitch = float(spk_cfg.get("pitch_semitones", 0.0)) if provider == "macos" else 0.0
+        reverb = bool(spk_cfg.get("reverb", False))
+        normalize_wav(raw, wav, pitch_semitones=pitch, reverb=reverb)
+        raw.unlink(missing_ok=True)
+        generated += 1
+
+    print(json.dumps({
+        "ok": True,
+        "provider": provider,
+        "generated": generated,
+        "skipped": skipped,
+        "total_lines": len(lines),
+    }, ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    main()

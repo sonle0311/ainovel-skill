@@ -118,6 +118,22 @@ Report what you checked, what is imperfect, and what nobody has listened to yet.
 
 Characters do not walk or act continuously; movement is the fade between two drawn poses plus camera and atmosphere. For one or two shots that need real motion, generate a short image-to-video clip with `flow2api` from the approved still. Cut-out rigging of AI-drawn body parts was tried and dropped: see `references/lessons.md`.
 
+## V2 Pipeline Upgrades (Local TTS, Local SFX, Omni 1.2 Flash Video & HyperFrames)
+
+1. **Multi-Speaker Local TTS (`scripts/tts_generate.py`)**:
+   - Supports **VieNeu-TTS** (`--provider vieneu`, 48kHz Vietnamese voice cloning), **Qwen3-TTS Apple Silicon MLX** (`--provider qwen3-mlx`, multilingual + Voice Design), `edge-tts`, and offline `macos` fallback with per-speaker pitch/reverb shaping via `voices.json`.
+   - Command: `python3 <skill-dir>/scripts/tts_generate.py <project> --provider auto`
+2. **Local Open-Weight SFX (`scripts/sfx_generate.py`)**:
+   - Reads `sfx_prompts.json`, generates `sfx/<name>.wav`, and writes `sfx.json` for `mix.py`.
+   - Supports **Stable Audio 3.0 Small SFX** (`--provider stable-audio`, MPS), **MMAudio V2** (`--provider mmaudio`), **AudioLDM 2**, and zero-deps `procedural` Foley presets (`thunder`, `jade_snap`, `sword_ring`, `bone_rip`, `palm_boom`).
+   - Command: `python3 <skill-dir>/scripts/sfx_generate.py <project> --provider auto`
+3. **Hybrid Stills + Omni 1.2 Flash Hero Video Clips**:
+   - Aim for **1 shot every 6–8 seconds** plus 25–30% pose variants for dynamic pacing.
+   - For 2–4 climax shots, generate **image-to-video clips** (`clips/sNN.mp4`) using **`flow2api`** (`omni-1.2-flash` default, `--mode i2v`, includes native synced audio) or `dreamina-canvas-cli`, and reference them via `"video": "clips/sNN.mp4"` in `shots.json`.
+4. **HyperFrames Studio Export (`scripts/build_hyperframes.py`)**:
+   - Exports `<project>/hyperframes/` (HTML/CSS/GSAP timeline supporting hybrid images + `.mp4` clips, `shake`, `flash`, and animated subtitles) for live browser timeline preview (`npx hyperframes preview`) or render (`npx hyperframes render`).
+   - Command: `python3 <skill-dir>/scripts/build_hyperframes.py <project>`
+
 ## Files in this skill
 
 | File | Read when |

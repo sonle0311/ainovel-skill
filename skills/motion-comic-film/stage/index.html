@@ -63,6 +63,8 @@ function smoke(t, s, pts) { const [ox, oy, sc, w, h] = s._cam, L = 150 * sc; X.l
   for (const [nx, ny] of pts) for (let j = 0; j < 3; j++) { X.beginPath(); const x0 = ox + nx * w * sc, y0 = oy + ny * h * sc;
     for (let q = 0; q <= 26; q++) { const u = q / 26, y = y0 - u * L, x = x0 + sx(18 + 46 * u) * Math.sin(u * 5 + t * 1.3 + j * 2.1) * u + j * 6; q ? X.lineTo(x, y) : X.moveTo(x, y); }
     const g = X.createLinearGradient(0, y0, 0, y0 - L); g.addColorStop(0, 'rgba(225,225,220,.42)'); g.addColorStop(1, 'rgba(225,225,220,0)'); X.strokeStyle = g; X.lineWidth = sx(5 + 3 * j); X.stroke(); } }
+function embers(t, a) { for (let i = 0; i < 42; i++) { const x = (hash(i + 11) * W + 44 * Math.sin(t * .9 + i * 1.3)) % W, hh = H * .86, y = ((hash(i + 5) * hh - t * (32 + 48 * hash(i + 7))) % hh + hh) % hh, tw = .45 + .55 * Math.sin(t * 4.5 + i * 2.1);
+    X.fillStyle = `rgba(255,${95 + Math.floor(90 * hash(i))},45,${.58 * a * tw})`; X.beginPath(); X.arc(x, y, sx(1.8 + 2.8 * hash(i + 3)), 0, 7); X.fill(); } }
 function subs(t) {
   let c = CUES.find(c => t >= c.t0 && t < c.t1); if (!c) return;
   if (c.text.length > 95) { const parts = (c.text.match(/[^.!?…]+[.!?…]*\s*/g) || [c.text]).reduce((a, p) => { if (a.length && (a[a.length - 1] + p).length < 70) a[a.length - 1] += p; else a.push(p); return a; }, []);
@@ -86,7 +88,9 @@ window.render = function (t) {
   const XF = P.crossfade ?? .45; if (i > 0 && t - s.t0 < XF && !s.cut) { const cam = s._cam; drawShot(LAx, LB, LBx, SH[i - 1], t); X.globalAlpha = 1 - (t - s.t0) / XF; X.drawImage(LA, 0, 0); X.globalAlpha = 1; s._cam = cam; }
   if (s.smoke) smoke(t, s, s.smoke);
   if (s.flick) { const f = .05 + .07 * Math.max(0, Math.sin(t * 23) * Math.sin(t * 7.3)) + (hash(Math.floor(t * 12)) > .94 ? .14 : 0); X.fillStyle = `rgba(0,0,0,${f * s.flick})`; X.fillRect(0, 0, W, H); }
-  if (s.mist) mist(t, s.mist); if (s.dust) dust(t, s.dust); if (s.rain) rain(t, s.rain);
+  if (s.mist) mist(t, s.mist); if (s.dust) dust(t, s.dust); if (s.embers) embers(t, s.embers); if (s.rain) rain(t, s.rain);
+  if (s.flash) { const fa = t - s.t0; if (fa >= 0 && fa < .42) { X.fillStyle = `rgba(220,245,255,${(1 - fa / .42) * .55 * s.flash})`; X.fillRect(0, 0, W, H); } }
+  if (s.flashAt) { const fa = t - T0[s.flashAt]; if (fa >= 0 && fa < .45) { X.fillStyle = `rgba(255,255,255,${(1 - fa / .45) * .65})`; X.fillRect(0, 0, W, H); } }
   const v = X.createRadialGradient(W / 2, H * .47, W * .39, W / 2, H * .47, W * 1.16); v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,.55)'); X.fillStyle = v; X.fillRect(0, 0, W, H);
   const g = X.createLinearGradient(0, H * .72, 0, H); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(.55, 'rgba(0,0,0,.72)'); g.addColorStop(1, 'rgba(0,0,0,.95)'); X.fillStyle = g; X.fillRect(0, H * .72, W, H * .28);
   const TI = P.titleAt; let ta = 0; if (TI) { ta = seg(t, TI[0], TI[0] + .4) * (1 - seg(t, TI[1] - .4, TI[1])); if (ta > 0) title(ta, false); }

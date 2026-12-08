@@ -63,7 +63,9 @@ flowchart LR
 | **3-Tier Context + 4D History** | Nén ngữ cảnh 3 tầng + tự gợi ý chương cũ theo *Phục bút · Nhân vật · Trạng thái · Quan hệ* | Không quên chi tiết hay phục bút từ hàng chục chương trước |
 | **7D Evidence-Based Review** | Mọi nhận xét của Editor **bắt buộc trích dẫn nguyên văn** từ chương truyện | Loại bỏ nhận xét mơ hồ, đảm bảo chất lượng văn học thật sự |
 | **Novel → Motion Comic Bridge** | `chapter_to_motion_comic.py` tự động chuyển chương truyện + nhân vật + xưng hô thành dự án dựng phim | Viết xong chương nào là có thể sản xuất ngay video dọc `9:16` / ngang `16:9` |
-| **Antigravity Native Gen Media** | Mặc định gọi `image-generator` của Antigravity (0 cần server ngoài); hỗ trợ thêm `flow2api` (Veo/Omni/Muse) & `dreamina-canvas-cli` | Dễ chạy ngay lập tức, vẫn mở rộng được batch lớn & clip image-to-video |
+| **Antigravity Native Gen Media** | Mặc định gọi `image-generator` của Antigravity (0 cần server ngoài); hỗ trợ thêm `flow2api` (`omni-1.2-flash` / Veo 3.1 / Muse) & `dreamina-canvas-cli` | Dễ chạy ngay lập tức, vẫn mở rộng được batch lớn & clip image-to-video có âm thanh đồng bộ |
+| **Multi-Speaker Local TTS (V2)** | `tts_generate.py` hỗ trợ **VieNeu-TTS** (48kHz Tiếng Việt), **Qwen3-TTS MLX** (Voice Design trên Mac), `edge-tts` và fallback offline | Đọc đa giọng nhân vật hoàn toàn local, không phụ thuộc API đắt đỏ |
+| **Local SFX & HyperFrames (V2)** | `sfx_generate.py` (**Stable Audio 3.0 Small SFX** / **MMAudio** / `procedural`) + `build_hyperframes.py` (HTML/CSS/GSAP + trộn ảnh & clip `.mp4`) | Thêm SFX kịch tính, camera shake, flash sét, tàn lửa & preview studio bằng `npx hyperframes preview` |
 
 ---
 
