@@ -32,6 +32,11 @@
 ```text
 ainovel-skill/
 ├── plugin.json                        # Antigravity Plugin manifest
+├── .claude-plugin/
+│   ├── plugin.json                    # Claude Code Plugin manifest
+│   └── marketplace.json               # Claude Code Marketplace registry
+├── assets/
+│   └── logo.svg                       # Plugin icon (256x256 SVG)
 ├── README.md                          # Tài liệu hướng dẫn & ghi nguồn
 ├── LICENSE                            # MIT License
 ├── skills/
@@ -46,36 +51,51 @@ ainovel-skill/
 │           ├── style-english.md       # Hướng dẫn văn phong & POV Tiếng Anh
 │           └── schemas.md             # Chuẩn JSON của Filesystem Fact Layer
 └── agents/
-    ├── novel-architect.md             # Antigravity Subagent: Architect
-    ├── novel-writer.md                # Antigravity Subagent: Writer
-    ├── novel-editor.md                # Antigravity Subagent: Editor
-    └── novel-arbiter.md               # Antigravity Subagent: Arbiter
+    ├── novel-architect.md             # Subagent: Architect
+    ├── novel-writer.md                # Subagent: Writer
+    ├── novel-editor.md                # Subagent: Editor
+    └── novel-arbiter.md               # Subagent: Arbiter
 ```
 
 ---
 
 ## Cài đặt / Installation
 
-### 1. Dùng cho mọi Agent (Antigravity, Claude Code, Cursor, Codex, Gemini CLI)
+### 1. Cài cho Claude Code (Plugin đầy đủ — có sẵn Skill + 4 Subagent)
 
-Clone repo và symlink thư mục skill vào `~/.agents/skills/`:
+Trong phiên **Claude Code**, chạy 2 lệnh:
+
+```bash
+/plugin marketplace add sonle0311/ainovel-skill
+/plugin install ainovel@ainovel-skill
+```
+
+Hoặc chạy thử trực tiếp từ thư mục local sau khi clone:
+
+```bash
+git clone https://github.com/sonle0311/ainovel-skill.git
+claude --plugin-dir ./ainovel-skill
+```
+
+### 2. Cài cho Antigravity (Plugin đầy đủ — kèm 4 Subagent & Icon)
+
+```bash
+git clone https://github.com/sonle0311/ainovel-skill.git
+mkdir -p ~/.gemini/config/plugins
+ln -sfn "$(pwd)/ainovel-skill" ~/.gemini/config/plugins/ainovel
+```
+
+Sau đó mở trang **Customizations** trong Antigravity để kiểm tra plugin **AI Novel Studio (`ainovel`)**.
+
+### 3. Cài dạng Cross-Agent Skill cho mọi Agent khác (Cursor, Codex, Gemini CLI...)
+
+Clone repo và symlink thư mục skill vào `~/.agents/skills/` (hoặc `.claude/skills/`, `.cursor/skills/`):
 
 ```bash
 git clone https://github.com/sonle0311/ainovel-skill.git
 mkdir -p ~/.agents/skills
 ln -sfn "$(pwd)/ainovel-skill/skills/ainovel" ~/.agents/skills/ainovel
 ```
-
-*(Hoặc copy thư mục `skills/ainovel` vào `.claude/skills/ainovel`, `.cursor/skills/ainovel`, hoặc `.agents/skills/ainovel` trong project của bạn.)*
-
-### 2. Cài đầy đủ dạng Antigravity Plugin (kèm 4 Subagent riêng)
-
-```bash
-mkdir -p ~/.gemini/config/plugins
-ln -sfn "$(pwd)/ainovel-skill" ~/.gemini/config/plugins/ainovel
-```
-
-Sau đó mở trang Customizations trong Antigravity để kiểm tra plugin **AI Novel Studio (`ainovel`)**.
 
 ---
 

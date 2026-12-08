@@ -1,0 +1,15 @@
+{
+  "name": "ainovel-skill",
+  "owner": {
+    "name": "sonle0311",
+    "url": "https://github.com/sonle0311"
+  },
+  "plugins": [
+    {
+      "name": "ainovel",
+      "description": "Autonomous long-form novel writing engine (VI / EN) ported from voocel/ainovel-cli with Rolling Arc planning, 4D context retrieval, and 7-dimension evidence-based reviews.",
+      "version": "1.0.0",
+      "source": "./"
+    }
+  ]
+}

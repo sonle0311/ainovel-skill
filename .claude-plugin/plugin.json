@@ -1,0 +1,21 @@
+{
+  "name": "ainovel",
+  "displayName": "AI Novel Studio (VI / EN)",
+  "version": "1.0.0",
+  "description": "Autonomous long-form novel writing engine ported from voocel/ainovel-cli with deterministic checkpoints, Rolling Arc planning, 4D context retrieval, 7-dimension evidence-based reviews, and dedicated Vietnamese & English literary craft.",
+  "author": {
+    "name": "sonle0311",
+    "url": "https://github.com/sonle0311"
+  },
+  "repository": "https://github.com/sonle0311/ainovel-skill",
+  "license": "MIT",
+  "keywords": [
+    "novel",
+    "fiction",
+    "writing",
+    "vietnamese",
+    "english",
+    "multi-agent",
+    "ainovel"
+  ]
+}
