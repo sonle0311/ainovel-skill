@@ -134,6 +134,11 @@ Characters do not walk or act continuously; movement is the fade between two dra
    - Exports `<project>/hyperframes/` (HTML/CSS/GSAP timeline supporting hybrid images + `.mp4` clips, `shake`, `flash`, and animated subtitles) for live browser timeline preview (`npx hyperframes preview`) or render (`npx hyperframes render`).
    - Command: `python3 <skill-dir>/scripts/build_hyperframes.py <project>`
 
+5. **Visual Studio Board & Clean Workspace Hygiene (`scripts/studio_board.py`)**:
+   - **Cast-First Gate:** Always generate Cast Reference portraits (`refs/<slug>.jpg`) FIRST, run `python3 <skill-dir>/scripts/studio_board.py <project>`, and show `STUDIO_BOARD.html` to the user so they can visually see every character, their voice preset, and Vietnamese *xưng hô* before generating scene stills.
+   - **High Shot Density:** Target **1 unique drawing every 5–7 seconds** (~12–16 unique drawings for a 90s episode); never stretch 1 image across 15–20 seconds.
+   - **Zero Clutter:** Keep only **one** active `film.mp4` at the project root (move older drafts into `out/archive/`), and refresh `STUDIO_BOARD.html` after generating storyboard images and after rendering `film.mp4`.
+
 ## Files in this skill
 
 | File | Read when |

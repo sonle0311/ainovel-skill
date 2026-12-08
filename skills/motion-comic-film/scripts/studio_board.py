@@ -1,0 +1,289 @@
+#!/usr/bin/env python3
+"""
+Visual Production Dashboard (`STUDIO_BOARD.html`) for motion-comic-film.
+
+Solves folder clutter & blind generation by rendering a single self-contained
+HTML board showing:
+  1. Cast Gallery: every character from characters.json / CHARACTER-DOSSIER.md,
+     their refs/<slug>.png|.jpg status (READY vs MISSING), voice preset, and xưng hô.
+  2. Storyboard Grid: every shot in shots.json / prompts.json with 9:16 preview,
+     narration lines, speaker, SFX, camera/weather effects, and DONE/MISSING badge.
+  3. Final Video Preview: plays the latest film.mp4 directly in the browser.
+
+Usage:
+  python3 studio_board.py <film_dir>
+"""
+
+from __future__ import annotations
+
+import argparse
+import html
+import json
+import re
+import unicodedata
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+
+def slugify(text: str) -> str:
+    norm = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
+    return re.sub(r"[^a-zA-Z0-9]+", "_", norm.lower()).strip("_") or "char"
+
+
+def read_json(path: Path, default: Any = None) -> Any:
+    if not path.exists():
+        return default
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def find_media(base_dir: Path, stem: str, exts=(".jpg", ".png", ".webp", ".jpeg")) -> Optional[str]:
+    for ext in exts:
+        p = base_dir / f"{stem}{ext}"
+        if p.exists():
+            return p.name
+    return None
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="Generate STUDIO_BOARD.html visual tracker")
+    ap.add_argument("film_dir", help="Path to motion-comic project directory")
+    args = ap.parse_args()
+
+    P = Path(args.film_dir).expanduser().resolve()
+    cfg = read_json(P / "project.json", {})
+    lines = read_json(P / "lines.json", [])
+    shots = read_json(P / "shots.json", [])
+    prompts_cfg = read_json(P / "prompts.json", {})
+    voices_cfg = read_json(P / "voices.json", {})
+    sfx_prompts = read_json(P / "sfx_prompts.json", [])
+    timing = read_json(P / "timing.json", {})
+
+    # Load novel characters.json if linked via project.json -> source_novel
+    novel_chars: List[Dict[str, Any]] = []
+    address_matrix: List[Dict[str, Any]] = []
+    src_novel = cfg.get("source_novel")
+    if src_novel:
+        cdata = read_json(Path(src_novel) / "characters.json", {})
+        novel_chars = cdata.get("characters", [])
+        address_matrix = cdata.get("address_matrix", [])
+
+    # Fallback: scan refs/ if no novel characters.json
+    if not novel_chars and (P / "refs").exists():
+        for rf in sorted((P / "refs").glob("*")):
+            if rf.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp"):
+                novel_chars.append({"name": rf.stem.replace("_", " ").title(), "role": "cast"})
+
+    # Map lines by id & index
+    line_ids = [l["id"] for l in lines]
+    lines_by_id = {l["id"]: l for l in lines}
+    prompts_by_name = {s.get("name"): s for s in prompts_cfg.get("shots", [])}
+    sfx_by_line: Dict[str, List[str]] = {}
+    for sx in sfx_prompts:
+        sfx_by_line.setdefault(str(sx.get("at", "")), []).append(sx.get("name", "sfx"))
+
+    # Build Cast Cards HTML
+    speakers_map = voices_cfg.get("speakers", {})
+    cast_cards: List[str] = []
+    ready_refs = 0
+    for c in novel_chars:
+        name = c.get("name", "Unknown")
+        slug = slugify(name)
+        ref_file = find_media(P / "refs", slug)
+        if ref_file:
+            ready_refs += 1
+            img_html = f'<img src="refs/{html.escape(ref_file)}" alt="{html.escape(name)}" />'
+            badge = '<span class="badge ok">REF READY</span>'
+        else:
+            img_html = '<div class="missing">Chưa gen ảnh Ref<br/><code>refs/' + html.escape(slug) + '.jpg</code></div>'
+            badge = '<span class="badge warn">MISSING REF</span>'
+
+        spk = speakers_map.get(slug, {})
+        voice_label = spk.get("vieneu_voice") or spk.get("edge_voice") or spk.get("qwen_prompt") or "Chưa gán giọng"
+        role = c.get("role", "")
+        desire = c.get("desire", "")
+        cast_cards.append(f"""
+        <div class="card">
+          <div class="thumb">{img_html}{badge}</div>
+          <div class="meta">
+            <h3>{html.escape(name)}</h3>
+            <div class="tags"><span class="tag">{html.escape(role)}</span><span class="tag voice">🎙 {html.escape(str(voice_label))}</span></div>
+            <p class="desc">{html.escape(desire[:160])}</p>
+          </div>
+        </div>""")
+
+    # Build Storyboard Shot Cards HTML
+    shot_cards: List[str] = []
+    ready_shots = 0
+    unique_imgs = set()
+    for idx, s in enumerate(shots):
+        img_name = s.get("img", f"s{idx+1:02d}")
+        unique_imgs.add(img_name)
+        start_line = s.get("line", "")
+        next_line = shots[idx + 1].get("line", "") if idx + 1 < len(shots) else None
+
+        # Collect narration lines covered by this shot
+        shot_lines: List[Dict[str, Any]] = []
+        if start_line in line_ids:
+            i0 = line_ids.index(start_line)
+            i1 = line_ids.index(next_line) if (next_line and next_line in line_ids) else len(lines)
+            shot_lines = lines[i0:i1]
+
+        found = find_media(P / "img", img_name)
+        if found:
+            ready_shots += 1
+            img_html = f'<img src="img/{html.escape(found)}" alt="{html.escape(img_name)}" />'
+            badge = '<span class="badge ok">READY</span>'
+        else:
+            img_html = f'<div class="missing">Chưa gen ảnh<br/><code>img/{html.escape(img_name)}.jpg</code></div>'
+            badge = '<span class="badge err">MISSING</span>'
+
+        # Effects & SFX tags
+        fx_tags = []
+        for k in ("rain", "mist", "embers", "flick", "flash", "flashAt", "shakeAt", "video"):
+            if s.get(k):
+                fx_tags.append(f'<span class="tag fx">{html.escape(k)}</span>')
+        for l in shot_lines:
+            for sxn in sfx_by_line.get(l["id"], []):
+                fx_tags.append(f'<span class="tag sfx">🔊 {html.escape(sxn)}</span>')
+
+        text_html = "".join(
+            f'<div class="line"><span class="lid">{html.escape(l["id"])}</span> '
+            f'<span class="spk">{html.escape(l.get("speaker", "narrator"))}</span>: '
+            f'{html.escape(l["text"])}</div>'
+            for l in shot_lines
+        )
+        prompt_desc = (prompts_by_name.get(img_name) or {}).get("scene", "")
+        prompt_html = f'<details><summary>Prompt</summary><p>{html.escape(prompt_desc)}</p></details>' if prompt_desc else ""
+
+        shot_cards.append(f"""
+        <div class="card shot-card">
+          <div class="thumb aspect-9-16">{img_html}<span class="shot-num">#{idx+1:02d} · {html.escape(img_name)}</span>{badge}</div>
+          <div class="meta">
+            <div class="tags">{"".join(fx_tags) or '<span class="tag">Ken Burns</span>'}</div>
+            <div class="lines">{text_html}</div>
+            {prompt_html}
+          </div>
+        </div>""")
+
+    # Video player section
+    video_file = "film.mp4" if (P / "film.mp4").exists() else None
+    if not video_file:
+        mp4s = sorted(P.glob("film*.mp4"), key=lambda x: x.stat().st_mtime, reverse=True)
+        video_file = mp4s[0].name if mp4s else None
+
+    video_html = (
+        f'<video controls playsinline src="{html.escape(video_file)}" style="max-height:560px;border-radius:14px;background:#000;"></video>'
+        f'<p class="sub">File hiện tại: <code>{html.escape(video_file)}</code></p>'
+        if video_file
+        else '<p class="sub">Chưa render <code>film.mp4</code>.</p>'
+    )
+
+    # Xưng hô table
+    xh_rows = "".join(
+        f"<tr><td>{html.escape(r.get('speaker',''))}</td><td>{html.escape(r.get('listener',''))}</td>"
+        f"<td><strong>{html.escape(r.get('self_pronoun',''))}</strong></td>"
+        f"<td><strong>{html.escape(r.get('target_pronoun',''))}</strong></td>"
+        f"<td>{html.escape(r.get('context',''))}</td></tr>"
+        for r in address_matrix
+    )
+    xh_section = (
+        f'<section><h2>Ma trận Xưng Hô Tiếng Việt</h2><table><thead><tr><th>Người nói</th><th>Người nghe</th><th>Tự xưng</th><th>Gọi đối phương</th><th>Bối cảnh</th></tr></thead><tbody>{xh_rows}</tbody></table></section>'
+        if xh_rows else ""
+    )
+
+    dur_sec = timing.get("dur", 0)
+    sec_per_img = round(dur_sec / max(1, len(unique_imgs)), 1) if dur_sec else 0
+
+    page = f"""<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <title>{html.escape(cfg.get('title', P.name))} — Studio Board</title>
+  <style>
+    :root {{ --bg:#0b0d14; --card:#141826; --border:#242b42; --text:#e8ecf5; --muted:#9aa3b8; --accent:#7c5cff; --ok:#22c55e; --warn:#f59e0b; --err:#ef4444; }}
+    * {{ box-sizing:border-box; }}
+    body {{ margin:0; padding:28px; background:var(--bg); color:var(--text); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }}
+    header {{ display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:16px; border-bottom:1px solid var(--border); padding-bottom:18px; margin-bottom:26px; }}
+    h1 {{ margin:0; font-size:24px; }}
+    .sub {{ color:var(--muted); margin:6px 0 0; font-size:14px; }}
+    .stats {{ display:flex; gap:12px; flex-wrap:wrap; }}
+    .stat {{ background:var(--card); border:1px solid var(--border); padding:10px 14px; border-radius:10px; font-size:13px; }}
+    .stat b {{ font-size:17px; color:#fff; display:block; }}
+    section {{ margin-bottom:36px; }}
+    h2 {{ font-size:18px; margin:0 0 14px; border-left:4px solid var(--accent); padding-left:10px; }}
+    .grid {{ display:grid; grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:16px; }}
+    .card {{ background:var(--card); border:1px solid var(--border); border-radius:12px; overflow:hidden; display:flex; flex-direction:column; }}
+    .thumb {{ position:relative; background:#090b10; aspect-ratio:3/4; display:flex; align-items:center; justify-content:center; overflow:hidden; }}
+    .thumb.aspect-9-16 {{ aspect-ratio:9/16; }}
+    .thumb img {{ width:100%; height:100%; object-fit:cover; }}
+    .missing {{ text-align:center; color:var(--muted); font-size:12px; padding:16px; }}
+    .badge {{ position:absolute; top:8px; right:8px; font-size:10px; font-weight:700; padding:3px 7px; border-radius:6px; letter-spacing:.4px; }}
+    .badge.ok {{ background:rgba(34,197,94,.2); color:#86efac; border:1px solid rgba(34,197,94,.45); }}
+    .badge.warn {{ background:rgba(245,158,11,.2); color:#fcd34d; border:1px solid rgba(245,158,11,.45); }}
+    .badge.err {{ background:rgba(239,68,68,.2); color:#fca5a5; border:1px solid rgba(239,68,68,.45); }}
+    .shot-num {{ position:absolute; top:8px; left:8px; background:rgba(0,0,0,.7); color:#fff; font-size:11px; font-weight:600; padding:3px 8px; border-radius:6px; }}
+    .meta {{ padding:12px; flex:1; display:flex; flex-direction:column; gap:8px; }}
+    .meta h3 {{ margin:0; font-size:15px; }}
+    .desc {{ margin:0; font-size:12px; color:var(--muted); line-height:1.45; }}
+    .tags {{ display:flex; flex-wrap:wrap; gap:5px; }}
+    .tag {{ font-size:11px; background:#1e2438; color:#cbd5e1; padding:2px 7px; border-radius:6px; }}
+    .tag.voice {{ background:rgba(124,92,255,.22); color:#c4b5fd; }}
+    .tag.fx {{ background:rgba(56,189,248,.18); color:#7dd3fc; }}
+    .tag.sfx {{ background:rgba(245,158,11,.18); color:#fcd34d; }}
+    .lines {{ font-size:12px; line-height:1.45; display:flex; flex-direction:column; gap:5px; }}
+    .lid {{ color:var(--muted); font-family:monospace; }}
+    .spk {{ color:#a78bfa; font-weight:600; }}
+    details {{ font-size:11px; color:var(--muted); margin-top:auto; }}
+    table {{ width:100%; border-collapse:collapse; background:var(--card); border-radius:10px; overflow:hidden; font-size:13px; }}
+    th, td {{ padding:10px 12px; border-bottom:1px solid var(--border); text-align:left; }}
+    th {{ background:#1a2033; color:#cbd5e1; }}
+    .video-wrap {{ display:flex; flex-direction:column; align-items:flex-start; gap:8px; }}
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>{html.escape(cfg.get('title', P.name))}</h1>
+      <p class="sub">Thư mục dự án: <code>{html.escape(str(P))}</code></p>
+    </div>
+    <div class="stats">
+      <div class="stat"><b>{ready_refs}/{len(novel_chars)}</b>Cast Refs</div>
+      <div class="stat"><b>{ready_shots}/{len(shots)} ({len(unique_imgs)} ảnh riêng)</b>Storyboard</div>
+      <div class="stat"><b>{dur_sec:.1f}s (~{sec_per_img}s/ảnh)</b>Thời lượng</div>
+      <div class="stat"><b>{len(lines)} câu · {len(sfx_prompts)} SFX</b>Âm thanh</div>
+    </div>
+  </header>
+
+  <section>
+    <h2>1. Video Thành Phẩm</h2>
+    <div class="video-wrap">{video_html}</div>
+  </section>
+
+  <section>
+    <h2>2. Bảng Nhân Vật (Cast Sheet & Giọng Đọc)</h2>
+    <div class="grid">{"".join(cast_cards) or '<p class="sub">Chưa có dữ liệu nhân vật.</p>'}</div>
+  </section>
+
+  {xh_section}
+
+  <section>
+    <h2>3. Bảng Phân Cảnh Storyboard (12 Cảnh — Khớp Thoại & SFX)</h2>
+    <div class="grid">{"".join(shot_cards)}</div>
+  </section>
+</body>
+</html>
+"""
+    out = P / "STUDIO_BOARD.html"
+    out.write_text(page, encoding="utf-8")
+    print(json.dumps({
+        "ok": True,
+        "board": str(out),
+        "cast_refs_ready": f"{ready_refs}/{len(novel_chars)}",
+        "shots_ready": f"{ready_shots}/{len(shots)}",
+        "unique_images": len(unique_imgs),
+        "sec_per_unique_image": sec_per_img,
+    }, ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    main()
