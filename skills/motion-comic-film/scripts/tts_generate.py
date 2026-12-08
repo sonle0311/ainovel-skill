@@ -98,11 +98,19 @@ def synth_vieneu(text: str, out_raw: Path, spk_cfg: Dict[str, Any], api_url: Opt
         setattr(synth_vieneu, "_engine", tts)
     ref_audio = spk_cfg.get("vieneu_ref")
     ref_text = spk_cfg.get("vieneu_ref_text")
-    kwargs: Dict[str, Any] = {"text": text}
+    voice_name = spk_cfg.get("vieneu_voice")
+    kwargs: Dict[str, Any] = {
+        "text": text,
+        "temperature": float(spk_cfg.get("temperature", 0.8)),
+        "top_k": int(spk_cfg.get("top_k", 25)),
+        "top_p": float(spk_cfg.get("top_p", 0.95)),
+    }
     if ref_audio and Path(ref_audio).exists():
         kwargs["ref_audio"] = str(ref_audio)
         if ref_text:
             kwargs["ref_text"] = ref_text
+    elif voice_name:
+        kwargs["voice"] = tts.get_preset_voice(voice_name) if hasattr(tts, "get_preset_voice") else voice_name
     audio = tts.infer(**kwargs)
     tts.save(audio, str(out_raw))
 
@@ -134,10 +142,21 @@ def synth_qwen3_mlx(text: str, out_raw: Path, spk_cfg: Dict[str, Any], api_url: 
 
 
 def synth_edge(text: str, out_raw: Path, spk_cfg: Dict[str, Any]) -> None:
+    import time
     voice = spk_cfg.get("edge_voice", "vi-VN-NamMinhNeural")
     rate = spk_cfg.get("edge_rate", "+0%")
-    cmd = ["edge-tts", "--voice", voice, "--rate", rate, "--text", text, "--write-media", str(out_raw)]
-    subprocess.run(cmd, check=True)
+    pitch = spk_cfg.get("edge_pitch", "+0Hz")
+    cmd = ["edge-tts", "--voice", voice, f"--rate={rate}", f"--pitch={pitch}", "--text", text, "--write-media", str(out_raw)]
+    last_err = None
+    for attempt in range(4):
+        try:
+            subprocess.run(cmd, check=True)
+            time.sleep(0.4)
+            return
+        except subprocess.CalledProcessError as e:
+            last_err = e
+            time.sleep(1.5 * (attempt + 1))
+    raise last_err  # type: ignore[misc]
 
 
 def synth_macos(text: str, out_raw: Path, spk_cfg: Dict[str, Any]) -> None:
