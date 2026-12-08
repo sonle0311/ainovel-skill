@@ -64,8 +64,8 @@ def normalize_wav(src: Path, dst: Path, pitch_semitones: float = 0.0, reverb: bo
     filters = []
     if abs(pitch_semitones) > 0.05:
         factor = 2 ** (pitch_semitones / 12.0)
-        # Preserve tempo while shifting pitch via asetrate + atempo
-        filters.append(f"asetrate=48000*{factor:.5f},aresample=48000,atempo={1.0 / factor:.5f}")
+        # Resample to 48kHz FIRST so asetrate preserves natural speaking speed across 22.05k/24k/48k inputs
+        filters.append(f"aresample=48000,asetrate=48000*{factor:.5f},aresample=48000,atempo={1.0 / factor:.5f}")
     if reverb:
         filters.append("aecho=0.8:0.7:45|90:0.35|0.22")
     filters.append(
