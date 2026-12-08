@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" fill="none">
+  <defs>
+    <linearGradient id="bgGrad" x1="28" y1="28" x2="228" y2="228" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4F46E5"/>
+      <stop offset="55%" stop-color="#7C3AED"/>
+      <stop offset="100%" stop-color="#D946EF"/>
+    </linearGradient>
+    <linearGradient id="nibGrad" x1="128" y1="54" x2="128" y2="162" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FDE68A"/>
+      <stop offset="100%" stop-color="#F59E0B"/>
+    </linearGradient>
+    <linearGradient id="pageLeft" x1="56" y1="126" x2="128" y2="196" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#E0E7FF"/>
+    </linearGradient>
+    <linearGradient id="pageRight" x1="200" y1="126" x2="128" y2="196" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F8FAFC"/>
+      <stop offset="100%" stop-color="#C7D2FE"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded squircle badge with ~10% safe margin (24px on 256px canvas) -->
+  <rect x="24" y="24" width="208" height="208" rx="48" fill="url(#bgGrad)"/>
+  <rect x="26" y="26" width="204" height="204" rx="46" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="2"/>
+
+  <!-- Open Book -->
+  <path d="M56 128C78 122 106 126 128 142V196C106 182 78 178 56 184V128Z" fill="url(#pageLeft)"/>
+  <path d="M200 128C178 122 150 126 128 142V196C150 182 178 178 200 184V128Z" fill="url(#pageRight)"/>
+  <path d="M128 142V196" stroke="#4338CA" stroke-opacity="0.35" stroke-width="3" stroke-linecap="round"/>
+
+  <!-- Subtle page lines -->
+  <path d="M72 146C86 144 102 146 114 152" stroke="#6366F1" stroke-opacity="0.45" stroke-width="3" stroke-linecap="round"/>
+  <path d="M72 162C86 160 102 162 114 168" stroke="#6366F1" stroke-opacity="0.35" stroke-width="3" stroke-linecap="round"/>
+  <path d="M184 146C170 144 154 146 142 152" stroke="#6366F1" stroke-opacity="0.45" stroke-width="3" stroke-linecap="round"/>
+  <path d="M184 162C170 160 154 162 142 168" stroke="#6366F1" stroke-opacity="0.35" stroke-width="3" stroke-linecap="round"/>
+
+  <!-- Fountain Pen Nib rising from center -->
+  <path d="M128 52L154 106L138 134H118L102 106L128 52Z" fill="url(#nibGrad)" stroke="#FFFBEB" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M128 52V96" stroke="#78350F" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="128" cy="100" r="6" fill="#78350F"/>
+
+  <!-- AI Sparkle Stars -->
+  <path d="M182 64L186 74L196 78L186 82L182 92L178 82L168 78L178 74L182 64Z" fill="#FEF08A"/>
+  <path d="M76 74L78.5 80.5L85 83L78.5 85.5L76 92L73.5 85.5L67 83L73.5 80.5L76 74Z" fill="#E0E7FF"/>
+</svg>

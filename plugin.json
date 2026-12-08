@@ -3,6 +3,7 @@
   "displayName": "AI Novel Studio (VI / EN)",
   "description": "Autonomous long-form novel writing engine ported from voocel/ainovel-cli with deterministic checkpoints, Rolling Arc planning, 4D context retrieval, 7-dimension evidence-based reviews, and dedicated Vietnamese & English literary craft.",
   "version": "1.0.0",
+  "logo": "assets/logo.svg",
   "repository": "https://github.com/sonle0311/ainovel-skill",
   "suggestedPrompts": [
     "Khởi tạo một bộ tiểu thuyết tiếng Việt dài 60 chương từ ý tưởng của tôi và lập dàn ý Arc 1",
