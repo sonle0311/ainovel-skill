@@ -262,6 +262,20 @@ def main() -> None:
     if args.force or not shots_path.exists():
         shots_path.write_text(json.dumps(shots_timeline, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
+    voices_path = film_dir / "voices.json"
+    if args.force or not voices_path.exists():
+        is_vi = novel.get("language", "vi") == "vi"
+        voices_default = {
+            "default_speaker": "narrator",
+            "speakers": {
+                "narrator": {"vieneu_voice": "Ngọc Huyền"} if is_vi else {"qwen_prompt": "Calm atmospheric storyteller"},
+                "male_lead": {"vieneu_voice": "Thiện Minh"} if is_vi else {"qwen_prompt": "Young resolute male"},
+                "female_lead": {"vieneu_voice": "Ngọc Huyền"} if is_vi else {"qwen_prompt": "Expressive female lead"},
+                "antagonist": {"vieneu_voice": "Đức Trí"} if is_vi else {"qwen_prompt": "Deep cold authoritative male"},
+            },
+        }
+        voices_path.write_text(json.dumps(voices_default, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
     print(json.dumps({
         "ok": True,
         "film_dir": str(film_dir),

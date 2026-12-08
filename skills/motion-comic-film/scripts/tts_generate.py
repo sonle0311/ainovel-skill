@@ -43,12 +43,24 @@ def has_module(name: str) -> bool:
     return importlib.util.find_spec(name) is not None
 
 
+def find_vieneu_python() -> Optional[Path]:
+    import os
+    candidates = []
+    if os.environ.get("VIENEU_PYTHON"):
+        candidates.append(Path(os.environ["VIENEU_PYTHON"]).expanduser())
+    candidates.append(Path.home() / ".local/share/ainovel-tts/.venv/bin/python")
+    for p in candidates:
+        if p.exists() and p.resolve() != Path(sys.executable).resolve():
+            return p
+    return None
+
+
 def detect_provider(preferred: str, api_url: Optional[str]) -> str:
     if preferred != "auto":
         return preferred
     if api_url:
         return "vieneu"
-    if has_module("vieneu"):
+    if has_module("vieneu") or find_vieneu_python() is not None:
         return "vieneu"
     if has_module("mlx_audio") or has_module("qwen_tts"):
         return "qwen3-mlx"
@@ -98,7 +110,7 @@ def synth_vieneu(text: str, out_raw: Path, spk_cfg: Dict[str, Any], api_url: Opt
         setattr(synth_vieneu, "_engine", tts)
     ref_audio = spk_cfg.get("vieneu_ref")
     ref_text = spk_cfg.get("vieneu_ref_text")
-    voice_name = spk_cfg.get("vieneu_voice")
+    voice_name = spk_cfg.get("vieneu_voice") or "Ngọc Huyền"
     kwargs: Dict[str, Any] = {
         "text": text,
         "temperature": float(spk_cfg.get("temperature", 0.8)),
@@ -184,6 +196,12 @@ def main() -> None:
     speakers = voices_cfg.get("speakers", {})
 
     provider = detect_provider(args.provider, args.api_url)
+    # Auto-delegate to dedicated VieNeu venv if system python lacks `vieneu`
+    if provider == "vieneu" and not args.api_url and not has_module("vieneu"):
+        vpy = find_vieneu_python()
+        if vpy is not None:
+            res = subprocess.run([str(vpy), str(Path(__file__).resolve()), *sys.argv[1:]])
+            sys.exit(res.returncode)
     (P / "voice").mkdir(parents=True, exist_ok=True)
     (P / "out").mkdir(parents=True, exist_ok=True)
 
