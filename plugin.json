@@ -1,13 +1,13 @@
 {
   "name": "ainovel",
-  "displayName": "AI Novel Studio (VI / EN)",
-  "description": "Autonomous long-form novel writing engine ported from voocel/ainovel-cli with deterministic checkpoints, Rolling Arc planning, 4D context retrieval, 7-dimension evidence-based reviews, and dedicated Vietnamese & English literary craft.",
-  "version": "1.0.0",
+  "displayName": "AI Novel & Motion Comic Studio (VI / EN)",
+  "description": "End-to-end novel writing and motion-comic video studio (VI/EN): ported from voocel/ainovel-cli and sonle0311/motion-comic-studio with Rolling Arc planning, 7-dimension evidence-based reviews, cast design, Antigravity image/video generation, and automated MP4 rendering.",
+  "version": "1.1.0",
   "logo": "assets/logo.svg",
   "repository": "https://github.com/sonle0311/ainovel-skill",
   "suggestedPrompts": [
-    "Khởi tạo một bộ tiểu thuyết tiếng Việt dài 60 chương từ ý tưởng của tôi và lập dàn ý Arc 1",
-    "Initialize a 50-chapter English dark fantasy novel with Rolling Arc planning and write Chapter 1",
+    "Khởi tạo bộ tiểu thuyết tiếng Việt dài 60 chương từ ý tưởng của tôi, lập dàn ý Arc 1 và viết Chương 1",
+    "Chuyển Chương 1 của bộ truyện sang dự án motion comic dọc 9:16, tạo ảnh nhân vật & storyboard bằng image-generator và render film.mp4",
     "Kiểm tra trạng thái truyện hiện tại, viết tiếp chương kế tiếp và chạy đánh giá 7 chiều của Editor"
   ]
 }

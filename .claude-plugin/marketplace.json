@@ -7,8 +7,8 @@
   "plugins": [
     {
       "name": "ainovel",
-      "description": "Autonomous long-form novel writing engine (VI / EN) ported from voocel/ainovel-cli with Rolling Arc planning, 4D context retrieval, and 7-dimension evidence-based reviews.",
-      "version": "1.0.0",
+      "description": "End-to-end novel writing and motion-comic video studio (VI/EN) ported from voocel/ainovel-cli and sonle0311/motion-comic-studio.",
+      "version": "1.1.0",
       "source": "./"
     }
   ]

@@ -96,6 +96,10 @@ Always start by running `python3 "$ENGINE" status <project_dir>` and follow `nex
    - Read `references/roles.md` (Arbiter).
    - Triage impact (chapter vs arc vs book), update affected JSON files minimally, log the rationale to `meta/decisions.jsonl`, and run `checkpoint --step STEER_RESOLVED`.
 
+9. **Optional — `ADAPT_TO_MOTION_COMIC` (Turn Chapter into Video)**:
+   - Whenever the user wants to turn a committed chapter (`chapters/ch_NNN.md`) into a narrated **motion-comic video (`film.mp4`)**, delegate to `novel-director` (or activate the bundled `motion-comic-film` + `story-character-design` skills).
+   - Run `chapter_to_motion_comic.py <novel_dir> --chapter N` to scaffold `<novel_dir>/motion_comics/ch_NNN/`, generate cast refs & scene stills via Antigravity's built-in `image-generator` (or `flow2api` / `dreamina-canvas-cli` for batches & hero video clips), then render and master `film.mp4`.
+
 ---
 
 ## Reference Index (Load On Demand)

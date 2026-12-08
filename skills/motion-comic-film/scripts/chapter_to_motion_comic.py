@@ -1,0 +1,283 @@
+#!/usr/bin/env python3
+"""
+Bridge: ainovel chapter -> motion-comic-film project scaffold.
+
+Reads an ainovel project's committed chapter (`chapters/ch_NNN.md`),
+`novel.json`, `world.json`, `characters.json`, and `summaries/chapters/ch_NNN.json`,
+then scaffolds a complete `motion-comic-film` workspace ready for:
+  - Antigravity built-in `image-generator` subagent (zero external server)
+  - Optional `flow2api` (Gemini image / Veo 3.1 / Omni / Muse)
+  - Optional `dreamina-canvas-cli` (image / video / speech / music)
+
+Usage:
+  python3 chapter_to_motion_comic.py <novel_dir> --chapter 1 [--out <film_dir>] [--aspect 9:16|16:9]
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import shutil
+import unicodedata
+from pathlib import Path
+from typing import Any, Dict, List
+
+
+def slugify(text: str) -> str:
+    norm = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
+    slug = re.sub(r"[^a-zA-Z0-9]+", "_", norm.lower()).strip("_")
+    return slug or "char"
+
+
+def read_json(path: Path, default: Any = None) -> Any:
+    if not path.exists():
+        return default
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def split_prose_to_lines(prose: str, max_chars: int = 160) -> List[Dict[str, Any]]:
+    """Splits markdown chapter prose into narration-ready lines for lines.json."""
+    lines_out: List[Dict[str, Any]] = []
+    idx = 1
+
+    # Strip leading markdown H1/H2 chapter heading
+    body = re.sub(r"^\s*#{1,3}\s+.*\n+", "", prose.strip(), count=1)
+    # Split into paragraphs; treat '---' / '***' as scene breaks
+    raw_blocks = re.split(r"\n\s*\n", body)
+    pending_scene_break = False
+
+    for block in raw_blocks:
+        clean = block.strip()
+        if not clean:
+            continue
+        if re.fullmatch(r"[-*_]{3,}", clean):
+            pending_scene_break = True
+            continue
+
+        # Remove basic markdown emphasis
+        clean = re.sub(r"[*_`]+", "", clean)
+        clean = re.sub(r"\s+", " ", clean).strip()
+
+        # Split long paragraphs into natural spoken sentences
+        sentences = re.split(r"(?<=[.!?…\"”»])\s+", clean)
+        buf = ""
+        for s in sentences:
+            s = s.strip()
+            if not s:
+                continue
+            if buf and len(buf) + 1 + len(s) > max_chars:
+                entry: Dict[str, Any] = {"id": f"{idx:03d}", "text": buf}
+                if pending_scene_break:
+                    entry["brk"] = 2
+                    pending_scene_break = False
+                lines_out.append(entry)
+                idx += 1
+                buf = s
+            else:
+                buf = f"{buf} {s}".strip() if buf else s
+        if buf:
+            entry = {"id": f"{idx:03d}", "text": buf}
+            if pending_scene_break:
+                entry["brk"] = 2
+                pending_scene_break = False
+            lines_out.append(entry)
+            idx += 1
+
+    return lines_out
+
+
+def build_dossier(
+    novel: Dict[str, Any],
+    world: Dict[str, Any],
+    characters: Dict[str, Any],
+    present_names: List[str],
+) -> str:
+    all_chars = characters.get("characters", [])
+    present_set = {n.strip().lower() for n in present_names if n.strip()}
+    selected = [
+        c for c in all_chars
+        if not present_set or c.get("name", "").strip().lower() in present_set
+    ] or all_chars
+
+    md: List[str] = [
+        f"# Character Dossier — {novel.get('title', 'Untitled')}",
+        "",
+        f"- **Language:** `{novel.get('language', 'vi')}`",
+        f"- **Genre / Tone:** {novel.get('genre', '')} — {novel.get('tone', '')}",
+        f"- **Setting:** {world.get('setting_summary', '')}",
+        "",
+        "## Cast in This Episode",
+        "",
+    ]
+
+    for c in selected:
+        name = c.get("name", "Unknown")
+        slug = slugify(name)
+        md.append(f"### {name} (`refs/{slug}.png`)")
+        md.append(f"- **Role:** {c.get('role', 'supporting')}")
+        if c.get("age"):
+            md.append(f"- **Age:** {c['age']}")
+        if c.get("desire"):
+            md.append(f"- **Desire:** {c['desire']}")
+        if c.get("flaw"):
+            md.append(f"- **Flaw:** {c['flaw']}")
+        if c.get("voice_signature"):
+            md.append(f"- **Voice:** {c['voice_signature']}")
+        status = c.get("current_status") or {}
+        if status:
+            md.append(f"- **Current Status:** {json.dumps(status, ensure_ascii=False)}")
+        md.append("- **Visual Signature (to approve):** _[Fill hair/hat, outfit, 1 signature prop]_")
+        md.append("")
+
+    matrix = characters.get("address_matrix") or []
+    if matrix:
+        md.append("## Vietnamese Xưng Hô Reference")
+        md.append("")
+        md.append("| Speaker | Listener | Tự xưng | Gọi đối phương | Bối cảnh |")
+        md.append("| :--- | :--- | :--- | :--- | :--- |")
+        for row in matrix:
+            md.append(
+                f"| {row.get('speaker', '')} | {row.get('listener', '')} | "
+                f"{row.get('self_pronoun', '')} | {row.get('target_pronoun', '')} | "
+                f"{row.get('context', '')} |"
+            )
+        md.append("")
+
+    return "\n".join(md)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Convert an ainovel chapter into a motion-comic-film project")
+    parser.add_argument("novel_dir", help="Path to ainovel project directory")
+    parser.add_argument("--chapter", type=int, required=True, help="Chapter number to adapt")
+    parser.add_argument("--out", default=None, help="Output film project directory (default: <novel_dir>/motion_comics/ch_NNN)")
+    parser.add_argument("--aspect", default="9:16", choices=["9:16", "16:9"], help="Video aspect ratio")
+    parser.add_argument("--lines-per-shot", type=int, default=3, help="Initial lines grouped per storyboard shot")
+    parser.add_argument("--force", action="store_true", help="Overwrite existing lines.json / prompts.json")
+    args = parser.parse_args()
+
+    novel_root = Path(args.novel_dir).expanduser().resolve()
+    ch_id = f"ch_{args.chapter:03d}"
+    ch_file = novel_root / "chapters" / f"{ch_id}.md"
+    if not ch_file.exists():
+        raise SystemExit(f"Committed chapter not found: {ch_file}")
+
+    novel = read_json(novel_root / "novel.json", {})
+    world = read_json(novel_root / "world.json", {})
+    characters = read_json(novel_root / "characters.json", {})
+    ch_sum = read_json(novel_root / "summaries/chapters" / f"{ch_id}.json", {})
+
+    skill_root = Path(__file__).resolve().parent.parent
+    film_dir = Path(args.out).expanduser().resolve() if args.out else (novel_root / "motion_comics" / ch_id)
+    for sub in ("img", "voice", "sfx", "out", "refs", "clips"):
+        (film_dir / sub).mkdir(parents=True, exist_ok=True)
+
+    # Copy stage renderer
+    stage_dst = film_dir / "index.html"
+    if not stage_dst.exists():
+        shutil.copy(skill_root / "stage" / "index.html", stage_dst)
+    fonts_dst = film_dir / "fonts.css"
+    if not fonts_dst.exists():
+        fonts_dst.write_text("/* optional: @font-face rules for project.json \"font\" and \"titleFont\" */\n", encoding="utf-8")
+
+    # Project config
+    size = [1080, 1920] if args.aspect == "9:16" else [1920, 1080]
+    ch_title = ch_sum.get("title") or f"Chapter {args.chapter}"
+    film_title = f"{novel.get('title', 'UNTITLED')} — {ch_title}"
+    proj_cfg = {
+        "title": film_title,
+        "size": size,
+        "aspect": args.aspect,
+        "language": novel.get("language", "vi"),
+        "source_novel": str(novel_root),
+        "source_chapter": args.chapter,
+        "endCard": [novel.get("title", "AI Novel Studio"), ch_title],
+        "titleAt": None,
+        "boil": 0.9,
+    }
+    (film_dir / "project.json").write_text(json.dumps(proj_cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    # Narration lines
+    prose = ch_file.read_text(encoding="utf-8")
+    lines = split_prose_to_lines(prose)
+    lines_path = film_dir / "lines.json"
+    if args.force or not lines_path.exists():
+        lines_path.write_text(json.dumps(lines, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    # Character dossier
+    present_chars = ch_sum.get("characters_present", [])
+    dossier_md = build_dossier(novel, world, characters, present_chars)
+    (film_dir / "CHARACTER-DOSSIER.md").write_text(dossier_md, encoding="utf-8")
+
+    # Starter prompts.json & shots.json
+    ref_list = [f"refs/{slugify(name)}.png" for name in present_chars[:3]]
+    aspect_label = "Vertical 9:16" if args.aspect == "9:16" else "Widescreen 16:9"
+    shots_prompts: List[Dict[str, Any]] = []
+    shots_timeline: List[Dict[str, Any]] = []
+    step = max(1, args.lines_per_shot)
+    for s_idx, i in enumerate(range(0, len(lines), step), start=1):
+        chunk = lines[i : i + step]
+        if not chunk:
+            continue
+        shot_name = f"s{s_idx:02d}"
+        excerpt = " ".join(x["text"] for x in chunk)
+        shots_prompts.append({
+            "name": shot_name,
+            "line": chunk[0]["id"],
+            "refs": ref_list,
+            "scene": f"[Refine visual beat from narration] {excerpt}",
+            "motion_type": "still",  # change to 'i2v' for hero video clips (Veo/Omni/Dreamina)
+        })
+        shots_timeline.append({
+            "img": shot_name,
+            "line": chunk[0]["id"],
+            "kb": [0.5, 0.50, 1.0, 0.5, 0.42, 1.15] if s_idx % 2 == 1 else [0.52, 0.46, 1.12, 0.48, 0.46, 1.0],
+        })
+
+    prompts_data = {
+        "style": (
+            f"{aspect_label} motion-comic illustration, consistent style with reference image(s): "
+            "clean expressive ink outlines, cinematic lighting, rich atmospheric depth. "
+            "Keep exact face, hair, and outfit of each referenced character. "
+            "Keep main subject in the upper two thirds; lower fifth calm and dark for subtitles. "
+            "No text, no speech bubbles, no letters, no watermark.\nScene: "
+        ),
+        "edit": (
+            "Edit the reference image. Keep EXACTLY the same composition, camera, characters, clothes, "
+            "drawing style, background and lighting. Change ONLY this: "
+        ),
+        "media_backends": {
+            "default_image": "antigravity_image_generator",
+            "optional_batch_and_video": ["flow2api", "dreamina-canvas-cli"],
+        },
+        "shots": shots_prompts,
+        "variants": [],
+    }
+    prompts_path = film_dir / "prompts.json"
+    if args.force or not prompts_path.exists():
+        prompts_path.write_text(json.dumps(prompts_data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    shots_path = film_dir / "shots.json"
+    if args.force or not shots_path.exists():
+        shots_path.write_text(json.dumps(shots_timeline, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    print(json.dumps({
+        "ok": True,
+        "film_dir": str(film_dir),
+        "chapter": args.chapter,
+        "title": film_title,
+        "lines_count": len(lines),
+        "initial_shots_count": len(shots_prompts),
+        "characters_detected": present_chars,
+        "next_steps": [
+            "1. Review and tighten lines.json for spoken rhythm (VI/EN).",
+            "2. Generate cast reference images in refs/ using Antigravity `image-generator` (or `flow2api` / `dreamina-canvas-cli`).",
+            "3. Refine prompts.json scenes & pose variants, then generate stills into img/ (and optional hero video clips into clips/).",
+            "4. Record/synthesize voice/<id>.wav, run timeline.py -> prep_images.py -> render.mjs -> mix.py -> film.mp4.",
+        ],
+    }, ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    main()

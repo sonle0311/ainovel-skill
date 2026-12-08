@@ -1,8 +1,8 @@
 {
   "name": "ainovel",
-  "displayName": "AI Novel Studio (VI / EN)",
-  "version": "1.0.0",
-  "description": "Autonomous long-form novel writing engine ported from voocel/ainovel-cli with deterministic checkpoints, Rolling Arc planning, 4D context retrieval, 7-dimension evidence-based reviews, and dedicated Vietnamese & English literary craft.",
+  "displayName": "AI Novel & Motion Comic Studio (VI / EN)",
+  "version": "1.1.0",
+  "description": "End-to-end novel writing and motion-comic video studio (VI/EN): ported from voocel/ainovel-cli and sonle0311/motion-comic-studio with Rolling Arc planning, 7-dimension evidence-based reviews, cast design, image/video generation, and automated MP4 rendering.",
   "author": {
     "name": "sonle0311",
     "url": "https://github.com/sonle0311"
@@ -12,7 +12,9 @@
   "keywords": [
     "novel",
     "fiction",
-    "writing",
+    "motion-comic",
+    "video",
+    "storyboard",
     "vietnamese",
     "english",
     "multi-agent",
