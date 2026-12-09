@@ -19,6 +19,7 @@ sys.path.insert(0, str(SCRIPTS_DIR))
 
 import chapter_to_motion_comic as cmc
 import make_thumbnails as mt
+import merge_episodes as me
 import mix
 import validate_episode as ve
 
@@ -252,6 +253,60 @@ class TestThumbnailsAndBranding(unittest.TestCase):
             mt.prep_transparent_logo(src, dst, size=64)
             self.assertTrue(dst.exists())
             self.assertGreater(dst.stat().st_size, 100)
+
+
+class TestMultiChapterMerger(unittest.TestCase):
+    def test_prep_chapters_disables_middle_intros_and_outros(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            for ch in (1, 2, 3):
+                ep = root / "03_episodes" / f"ep_{ch:03d}"
+                (ep / "script").mkdir(parents=True)
+                (ep / "script" / "project.json").write_text(
+                    json.dumps({"title": f"Huyết Thề Táng Kiếm — Chương {ch}", "source_chapter": ch}),
+                    encoding="utf-8",
+                )
+            me.prep_chapters_for_bundle(
+                root,
+                [1, 2, 3],
+                episode_num=1,
+                episode_title="Bị Móc Kiếm Cốt & Huyết Thề",
+                next_episode="Tập 02 — Bóng Ma Trở Về",
+                aspect="16:9",
+            )
+            p1 = json.loads((root / "03_episodes/ep_001/script/project.json").read_text())
+            p2 = json.loads((root / "03_episodes/ep_002/script/project.json").read_text())
+            p3 = json.loads((root / "03_episodes/ep_003/script/project.json").read_text())
+
+            self.assertEqual(p1["size"], [1920, 1080])
+            self.assertFalse(p1["disableIntro"])
+            self.assertTrue(p1["disableOutro"])
+            self.assertTrue(p2["disableIntro"])
+            self.assertTrue(p2["disableOutro"])
+            self.assertTrue(p3["disableIntro"])
+            self.assertFalse(p3["disableOutro"])
+            self.assertEqual(p3["nextEpisode"], "Tập 02 — Bóng Ma Trở Về")
+
+    def test_upload_pack_formats_youtube_timestamps(self):
+        self.assertEqual(me.format_yt_timestamp(0), "00:00")
+        self.assertEqual(me.format_yt_timestamp(436.7), "07:17")
+        self.assertEqual(me.format_yt_timestamp(3725), "1:02:05")
+        md = me.build_upload_pack_markdown(
+            series_title="Huyết Thề Táng Kiếm",
+            channel_name="Linh Họa Các",
+            handle="@linhhoacac",
+            episode_num=1,
+            episode_title="Bị Móc Kiếm Cốt",
+            chapters=[(1, "Chén Trà Mưa Đêm", 0.0), (2, "Khế Ước Dưới Mộ Kiếm", 438.0)],
+            total_dur=1820.0,
+            video_path=Path("YT_EP01_16x9.mp4"),
+            thumb_16x9=Path("thumb_16x9.jpg"),
+            thumb_9x16=None,
+            next_episode="Tập 02",
+        )
+        self.assertIn("00:00 Chương 1: Chén Trà Mưa Đêm", md)
+        self.assertIn("07:18 Chương 2: Khế Ước Dưới Mộ Kiếm", md)
+        self.assertIn("#LinhHoaCac", md)
 
 
 if __name__ == "__main__":

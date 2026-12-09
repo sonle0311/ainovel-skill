@@ -44,7 +44,7 @@ async function boot() {
   P.end = CUES.length ? Math.min(window.DUR - Math.max(2.5, outroDur * .65), CUES[CUES.length - 1].t1 + 1.8) : window.DUR - 4;
   window.render(0); window.READY = true;
 }
-const sx = v => v * W / 1080;   // layout was designed at 1080 wide
+const sx = v => v * Math.min(W, H) / 1080;   // consistent across both 1080x1920 vertical and 1920x1080 widescreen
 function drawImg(ctx, name, s, t) {
   const v = IM[name]; if (!v || !v.width) return; const w = v.width, h = v.height;
   const k = ss((t - s.t0) / Math.max(1, s.t1 - s.t0)), [x0, y0, z0, x1, y1, z1] = s.kb || [.5, .42, 1, .5, .4, 1.12];
@@ -97,16 +97,17 @@ function embers(t, a) { for (let i = 0; i < 42; i++) { const x = (hash(i + 11) *
     X.fillStyle = `rgba(255,${95 + Math.floor(90 * hash(i))},45,${.58 * a * tw})`; X.beginPath(); X.arc(x, y, sx(1.8 + 2.8 * hash(i + 3)), 0, 7); X.fill(); } }
 function subs(t) {
   let c = CUES.find(c => t >= c.t0 && t < c.t1); if (!c) return;
-  const spk = c.speaker || 'narrator';
-  if (c.text.length > 95) { const parts = (c.text.match(/[^.!?…]+[.!?…]*\s*/g) || [c.text]).reduce((a, p) => { if (a.length && (a[a.length - 1] + p).length < 70) a[a.length - 1] += p; else a.push(p); return a; }, []);
+  const spk = c.speaker || 'narrator', isWide = W > H;
+  const splitLimit = isWide ? 135 : 95;
+  if (c.text.length > splitLimit) { const parts = (c.text.match(/[^.!?…]+[.!?…]*\s*/g) || [c.text]).reduce((a, p) => { if (a.length && (a[a.length - 1] + p).length < (isWide ? 98 : 70)) a[a.length - 1] += p; else a.push(p); return a; }, []);
     const u = (t - c.t0) / Math.max(.05, c.t1 - c.t0) * c.text.length; let acc = 0, pick = parts[parts.length - 1]; for (const p of parts) { if (u < acc + p.length) { pick = p; break; } acc += p.length; } c = { text: pick.trim(), speaker: spk }; }
   const styles = P.speakerStyles || {};
   const st = styles[spk] || (spk === 'kiem_linh' ? { color: '#ffd0c4', glow: 'rgba(195,28,22,.85)', labelColor: '#ff7060' } : (spk !== 'narrator' ? { color: '#fff8e7', labelColor: '#e2c48c' } : {}));
-  const fs = sx(46), maxW = W * .833; X.font = `600 ${fs}px ${P.font}`; X.textAlign = 'center'; X.textBaseline = 'middle';
+  const fs = sx(isWide ? 40 : 46), maxW = W * (isWide ? .74 : .833); X.font = `600 ${fs}px ${P.font}`; X.textAlign = 'center'; X.textBaseline = 'middle';
   const words = c.text.split(' '); let lines = [], cur = '';
   for (const w of words) { if (X.measureText(cur + ' ' + w).width > maxW && cur) { lines.push(cur); cur = w; } else cur = cur ? cur + ' ' + w : w; } lines.push(cur);
   if (lines.length === 2) { let bd = 1e9; for (let i = 1; i < words.length; i++) { const a = words.slice(0, i).join(' '), b = words.slice(i).join(' '), wa = X.measureText(a).width, wb = X.measureText(b).width; if (wa <= maxW && wb <= maxW && Math.abs(wa - wb) < bd) { bd = Math.abs(wa - wb); lines = [a, b]; } } }
-  const y0 = H * .854 - (lines.length - 1) * fs * .67;
+  const y0 = H * (isWide ? .882 : .854) - (lines.length - 1) * fs * .67;
   const label = (P.showSpeakerTag !== false && spk !== 'narrator' && P.speakerLabels && P.speakerLabels[spk]) ? P.speakerLabels[spk] : '';
   if (label) {
     const lfs = sx(24), ly = y0 - fs * 0.92;
@@ -162,6 +163,7 @@ function drawWatermark(fadeOut) {
   X.restore();
 }
 function drawMicroIntro(t) {
+  if (P.disableIntro) return;
   const intro = B.intro;
   if (!intro || intro.mode !== 'cold_open_micro') return;
   const t0 = intro.start_sec ?? 3.5, dur = intro.duration_sec ?? 2.6;
@@ -271,13 +273,17 @@ window.render = function (t) {
     }
   }
   if (s.flashAt) { const fa = t - T0[s.flashAt]; if (fa >= 0 && fa < .45) { X.fillStyle = `rgba(255,255,255,${(1 - fa / .45) * .65})`; X.fillRect(0, 0, W, H); } }
-  const v = X.createRadialGradient(W / 2, H * .47, W * .39, W / 2, H * .47, W * 1.16); v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,.55)'); X.fillStyle = v; X.fillRect(0, 0, W, H);
-  const g = X.createLinearGradient(0, H * .72, 0, H); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(.55, 'rgba(0,0,0,.72)'); g.addColorStop(1, 'rgba(0,0,0,.95)'); X.fillStyle = g; X.fillRect(0, H * .72, W, H * .28);
+  const maxDim = Math.max(W, H);
+  const v = X.createRadialGradient(W / 2, H * .48, maxDim * .28, W / 2, H * .48, maxDim * .72); v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,.52)'); X.fillStyle = v; X.fillRect(0, 0, W, H);
+  const gTop = W > H ? H * .75 : H * .72;
+  const g = X.createLinearGradient(0, gTop, 0, H); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(.55, 'rgba(0,0,0,.72)'); g.addColorStop(1, 'rgba(0,0,0,.95)'); X.fillStyle = g; X.fillRect(0, gTop, W, H - gTop);
   const TI = P.titleAt; let ta = 0; if (TI) { ta = seg(t, TI[0], TI[0] + .4) * (1 - seg(t, TI[1] - .4, TI[1])); if (ta > 0) title(ta, false); }
-  const ea = seg(t, P.end - .6, P.end + .6);
-  drawWatermark(Math.max(ta, ea));
+  const ea = P.disableOutro ? 0 : seg(t, P.end - .6, P.end + .6);
+  const chapterFade = P.disableOutro ? seg(t, window.DUR - 1.0, window.DUR) : 0;
+  drawWatermark(Math.max(ta, ea, chapterFade));
   if (!(TI && t >= TI[0] && t <= TI[1]) && ea < .85) { drawMicroIntro(t); subs(t); }
   if (ea > 0) title(ea, true);
+  if (chapterFade > 0) { X.fillStyle = `rgba(0,0,0,${chapterFade})`; X.fillRect(0, 0, W, H); }
 };
 boot();
 </script>
