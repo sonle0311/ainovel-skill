@@ -36,8 +36,38 @@ def read_json(path: Path, default: Any = None) -> Any:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def split_prose_to_lines(prose: str, max_chars: int = 160) -> List[Dict[str, Any]]:
-    """Splits markdown chapter prose into narration-ready lines for lines.json."""
+def detect_speaker(text: str, prev_text: str, char_map: List[tuple]) -> str:
+    """Heuristically attribute quoted dialogue lines to a character slug without LLM tokens."""
+    has_quote = any(q in text for q in ('"', "“", "”", "«"))
+    if not has_quote:
+        return "narrator"
+    search_zone = f"{prev_text} {text}".lower()
+    for name_lower, slug in char_map:
+        if name_lower in search_zone:
+            return slug
+    return "narrator"
+
+
+def split_prose_to_lines(
+    prose: str,
+    characters: Dict[str, Any] | None = None,
+    max_chars: int = 160,
+    mode: str = "full",
+) -> List[Dict[str, Any]]:
+    """
+    Deterministically splits committed chapter prose into narration-ready lines for lines.json.
+    Zero LLM tokens spent rewriting the novel:
+      - full (default): preserves 100% of written prose & dialogue (~12-18 min per 2.5k-word chapter)
+      - standard:       ~55-65 lines (~5-8 min), prioritizing dialogue & key beats
+      - shorts:         ~14-18 lines (~1-1.5 min) for vertical teasers
+    """
+    char_map: List[tuple] = []
+    for c in (characters or {}).get("characters", []):
+        name = (c.get("name") or "").strip()
+        if name:
+            char_map.append((name.lower(), slugify(name)))
+    char_map.sort(key=lambda x: len(x[0]), reverse=True)
+
     lines_out: List[Dict[str, Any]] = []
     idx = 1
 
@@ -46,6 +76,7 @@ def split_prose_to_lines(prose: str, max_chars: int = 160) -> List[Dict[str, Any
     # Split into paragraphs; treat '---' / '***' as scene breaks
     raw_blocks = re.split(r"\n\s*\n", body)
     pending_scene_break = False
+    prev_text = ""
 
     for block in raw_blocks:
         clean = block.strip()
@@ -67,22 +98,54 @@ def split_prose_to_lines(prose: str, max_chars: int = 160) -> List[Dict[str, Any
             if not s:
                 continue
             if buf and len(buf) + 1 + len(s) > max_chars:
-                entry: Dict[str, Any] = {"id": f"{idx:03d}", "text": buf}
+                entry: Dict[str, Any] = {
+                    "id": f"{idx:03d}",
+                    "speaker": detect_speaker(buf, prev_text, char_map),
+                    "text": buf,
+                }
                 if pending_scene_break:
                     entry["brk"] = 2
                     pending_scene_break = False
                 lines_out.append(entry)
+                prev_text = buf
                 idx += 1
                 buf = s
             else:
                 buf = f"{buf} {s}".strip() if buf else s
         if buf:
-            entry = {"id": f"{idx:03d}", "text": buf}
+            entry = {
+                "id": f"{idx:03d}",
+                "speaker": detect_speaker(buf, prev_text, char_map),
+                "text": buf,
+            }
             if pending_scene_break:
                 entry["brk"] = 2
                 pending_scene_break = False
             lines_out.append(entry)
+            prev_text = buf
             idx += 1
+
+    target_caps = {"full": None, "standard": 60, "shorts": 16}
+    cap = target_caps.get(mode)
+    if cap and len(lines_out) > cap:
+        # Keep opening, closing, scene-break openings, and dialogue evenly sampled up to cap
+        must_keep = {0, len(lines_out) - 1}
+        for i, item in enumerate(lines_out):
+            if item.get("brk") == 2 or item.get("speaker") != "narrator":
+                must_keep.add(i)
+        if len(must_keep) <= cap:
+            remaining = [i for i in range(len(lines_out)) if i not in must_keep]
+            need = cap - len(must_keep)
+            step = max(1, len(remaining) / max(1, need))
+            picked = must_keep | {remaining[min(len(remaining) - 1, int(k * step))] for k in range(need)}
+        else:
+            ordered = sorted(must_keep)
+            step = len(ordered) / cap
+            picked = {ordered[min(len(ordered) - 1, int(k * step))] for k in range(cap)}
+        selected = [lines_out[i] for i in sorted(picked)]
+        for new_idx, item in enumerate(selected, start=1):
+            item["id"] = f"{new_idx:03d}"
+        return selected
 
     return lines_out
 
@@ -153,7 +216,8 @@ def main() -> None:
     parser.add_argument("--chapter", type=int, required=True, help="Chapter number to adapt")
     parser.add_argument("--out", default=None, help="Output film project directory (default: <novel_dir>/motion_comics/ch_NNN)")
     parser.add_argument("--aspect", default="9:16", choices=["9:16", "16:9"], help="Video aspect ratio")
-    parser.add_argument("--lines-per-shot", type=int, default=2, help="Initial lines grouped per storyboard shot (default 2 for 5-7s pacing)")
+    parser.add_argument("--mode", default="full", choices=["full", "standard", "shorts"], help="Adaptation length: full (default, 100%% of written chapter, 0 LLM rewrite), standard (~5-8 min), shorts (~1-1.5 min)")
+    parser.add_argument("--lines-per-shot", type=int, default=2, help="Initial lines grouped per storyboard shot (default 2 for 5-8s pacing)")
     parser.add_argument("--force", action="store_true", help="Overwrite existing lines.json / prompts.json")
     args = parser.parse_args()
 
@@ -181,13 +245,14 @@ def main() -> None:
     skill_root = Path(__file__).resolve().parent.parent
     cast_dir = series_root / "02_cast"
     refs_dir = cast_dir / "refs"
+    locations_dir = cast_dir / "locations"
     film_dir = Path(args.out).expanduser().resolve() if args.out else (series_root / "03_episodes" / ep_id)
 
     for d in (
         refs_dir,
+        locations_dir,
         film_dir / "script",
         film_dir / "media" / "img",
-        film_dir / "media" / "clips",
         film_dir / "media" / "voice",
         film_dir / "media" / "sfx",
         film_dir / ".build" / "hi",
@@ -221,9 +286,9 @@ def main() -> None:
     }
     (film_dir / "script" / "project.json").write_text(json.dumps(proj_cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
-    # Narration lines -> script/lines.json
+    # Narration lines -> script/lines.json (zero-token direct prose conversion)
     prose = ch_file.read_text(encoding="utf-8")
-    lines = split_prose_to_lines(prose)
+    lines = split_prose_to_lines(prose, characters=characters, mode=args.mode)
     lines_path = film_dir / "script" / "lines.json"
     if args.force or not lines_path.exists():
         lines_path.write_text(json.dumps(lines, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

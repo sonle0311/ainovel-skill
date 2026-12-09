@@ -18,10 +18,10 @@ Resolve `<SKILLS_ROOT>` as `${CLAUDE_PLUGIN_ROOT}/skills` if `CLAUDE_PLUGIN_ROOT
 - `<SKILLS_ROOT>/story-character-design/SKILL.md` (when designing cast sheets)
 
 ## End-to-End Pipeline (3-Tier Studio Layout)
-1. **Scaffold from Chapter**: Run
-   `python3 "<SKILLS_ROOT>/motion-comic-film/scripts/chapter_to_motion_comic.py" <series_dir> --chapter <N> [--aspect 9:16|16:9]`
-   Creates shared `<series_dir>/02_cast/` and clean `<series_dir>/03_episodes/ep_NNN/{script,media,.build}/`.
-2. **Script Tightening**: Tighten `script/lines.json` for spoken narration cadence (Vietnamese or English) and confirm with the user before spending media generations.
+1. **Scaffold Directly from Full Chapter (Zero Rewrite Waste)**: Run
+   `python3 "<SKILLS_ROOT>/motion-comic-film/scripts/chapter_to_motion_comic.py" <series_dir> --chapter <N> --mode full [--aspect 9:16|16:9]`
+   Creates shared `<series_dir>/02_cast/{refs,locations}/` and clean `<series_dir>/03_episodes/ep_NNN/{script,media,.build}/`.
+2. **Preserve Full Chapter Prose (Do NOT Summarize to 1-Minute Trailers)**: Keep the full committed chapter text directly in `script/lines.json` (`--mode full` default, or `--mode standard` ~5–8 min only if requested; never summarize down to a 1-minute teaser unless the user explicitly asks for `--mode shorts`). Spend LLM tokens on **Character Stages, Location Analysis, Ref Sheets, and Visual Direction**, not rewriting prose the Writer already perfected.
 3. **Cast & Location Reference Gate (`02_cast/refs/`, `02_cast/locations/` + `STUDIO_BOARD.html`)**:
    - Finalize visual traits & story stages in `02_cast/CHARACTER-DOSSIER.md`.
    - Generate **5-Panel Character Design Sheets** (pure white background, neutral soft studio lighting, chest-up front + chest-up 3/4 + 3 full-body A-pose turnaround views) into `02_cast/refs/<slug>.jpg` following `references/prompts.md`.
