@@ -685,7 +685,7 @@ class Flow2APIClient:
         sleep_fn: Callable[[float], None] = time.sleep,
     ) -> None:
         self.config = config or Flow2APIConfig.from_env()
-        self._opener = opener or urllib.request.urlopen
+        self._opener = opener or (lambda req, timeout: urllib.request.urlopen(req, timeout=timeout))
         self._sleep = sleep_fn
         self._img_sem = threading.BoundedSemaphore(self.config.max_parallel_image)
         self._vid_sem = threading.BoundedSemaphore(self.config.max_parallel_video)
