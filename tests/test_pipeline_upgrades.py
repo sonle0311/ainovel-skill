@@ -146,6 +146,18 @@ class TestValidateEpisode(unittest.TestCase):
             self.assertIn("MISSING_VOICE", err_codes)
             self.assertIn("STAGE_MISMATCH_HINT", warn_codes)
 
+    def test_single_voice_mode_allows_character_speaker_tags_without_warning(self):
+        with tempfile.TemporaryDirectory() as td:
+            ep = self._make_episode(Path(td))
+            (ep.parent.parent / "02_cast" / "voices.json").write_text(
+                json.dumps({"voice_mode": "single", "default_speaker": "narrator", "speakers": {"narrator": {"vieneu_voice": "Ngọc Huyền"}}}),
+                encoding="utf-8",
+            )
+            (ep / "script" / "prompts.json").write_text(json.dumps({"shots": []}), encoding="utf-8")
+            rep = ve.validate_episode(ep)
+            self.assertTrue(rep["ok"])
+            self.assertNotIn("UNMAPPED_SPEAKER", {w["code"] for w in rep["warnings"]})
+
 
 class TestMixFilterGraph(unittest.TestCase):
     def test_sidechain_ducking_default_on(self):

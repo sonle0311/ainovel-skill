@@ -582,40 +582,17 @@ def main() -> None:
     if args.force or not shots_path.exists():
         shots_path.write_text(json.dumps(shots_timeline, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
-    # Shared voices.json -> 02_cast/voices.json (VieNeu-TTS multi-voice casting for Vietnamese)
+    # Shared voices.json -> 02_cast/voices.json (Single cohesive VieNeu-TTS narrator default; opt into multi-voice via voice_mode: "multi")
     voices_path = cast_dir / "voices.json"
     if args.force or not voices_path.exists():
         is_vi = novel.get("language", "vi") == "vi"
-        male_pool = ["Hải Đăng", "Thiền Tâm Đức", "Xuân Vĩnh", "Thiện Minh", "Thanh Bình", "Đức Trí", "Quang Sơn"]
-        female_pool = ["Ngọc Linh", "Trúc Ly", "Đoan Trang", "Quỳnh Anh", "Mỹ Duyên"]
-        speakers_map: Dict[str, Any] = {
-            "narrator": {"vieneu_voice": "Ngọc Huyền"} if is_vi else {"qwen_prompt": "Calm atmospheric storyteller"},
+        voices_default = {
+            "voice_mode": "single",
+            "default_speaker": "narrator",
+            "speakers": {
+                "narrator": {"vieneu_voice": "Ngọc Huyền"} if is_vi else {"qwen_prompt": "Calm atmospheric storyteller"},
+            },
         }
-        m_i, f_i = 0, 0
-        for c in (characters or {}).get("characters", []):
-            cname = (c.get("name") or "").strip()
-            if not cname:
-                continue
-            slug = slugify(cname)
-            desc = f"{c.get('desire', '')} {c.get('flaw', '')} {c.get('voice_signature', '')}".lower()
-            is_female = any(k in desc for k in ("nàng", "cô nương", "sư muội", "vị hôn thê", "nữ"))
-            if is_vi:
-                if is_female:
-                    vname = female_pool[f_i % len(female_pool)]
-                    f_i += 1
-                else:
-                    vname = male_pool[m_i % len(male_pool)]
-                    m_i += 1
-                speakers_map[slug] = {"vieneu_voice": vname}
-            else:
-                speakers_map[slug] = {"qwen_prompt": c.get("voice_signature") or f"Expressive {c.get('role', 'character')} voice"}
-        speakers_map.setdefault(
-            "kiem_linh",
-            {"vieneu_voice": "Đức Trí", "pitch_semitones": -2.5, "reverb": True}
-            if is_vi
-            else {"qwen_prompt": "Ancient raspy ethereal whisper", "reverb": True},
-        )
-        voices_default = {"default_speaker": "narrator", "speakers": speakers_map}
         voices_path.write_text(json.dumps(voices_default, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     print(json.dumps({

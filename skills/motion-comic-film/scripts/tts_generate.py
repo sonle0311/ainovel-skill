@@ -202,6 +202,7 @@ def main() -> None:
 
     lines = json.loads(lines_path.read_text(encoding="utf-8"))
     voices_cfg = json.loads(E.voices_json.read_text(encoding="utf-8")) if E.voices_json.exists() else {}
+    voice_mode = str(voices_cfg.get("voice_mode", "single")).lower()
     default_spk = voices_cfg.get("default_speaker", "narrator")
     speakers = voices_cfg.get("speakers", {})
 
@@ -228,8 +229,8 @@ def main() -> None:
             skipped += 1
             continue
 
-        spk_name = item.get("speaker", default_spk)
-        spk_cfg = speakers.get(spk_name, {})
+        spk_name = default_spk if voice_mode == "single" else item.get("speaker", default_spk)
+        spk_cfg = speakers.get(spk_name) or speakers.get(default_spk, {})
         ext = ".aiff" if provider == "macos" else (".mp3" if provider == "edge" else ".wav")
         raw = E.out_dir / f".tts_raw_{lid}{ext}"
 

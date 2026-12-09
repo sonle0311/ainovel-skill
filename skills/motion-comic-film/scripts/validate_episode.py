@@ -123,6 +123,7 @@ def validate_episode(
     else:
         lines = json.loads(E.lines_json.read_text(encoding="utf-8"))
         voices_cfg = json.loads(E.voices_json.read_text(encoding="utf-8")) if E.voices_json.exists() else {}
+        voice_mode = str(voices_cfg.get("voice_mode", "single")).lower()
         mapped_speakers = set((voices_cfg.get("speakers") or {}).keys())
         for l in lines:
             lid = str(l.get("id", ""))
@@ -135,7 +136,7 @@ def validate_episode(
             if not str(l.get("text", "")).strip():
                 err("EMPTY_LINE_TEXT", f"Line '{lid}' has empty text", line=lid)
             spk = l.get("speaker")
-            if spk and mapped_speakers and spk not in mapped_speakers:
+            if voice_mode != "single" and spk and mapped_speakers and spk not in mapped_speakers:
                 warn("UNMAPPED_SPEAKER", f"Line '{lid}' speaker '{spk}' is not configured in {E.voices_json.name}", line=lid, speaker=spk)
             if check_media and not _has_voice(E.voice_dir, lid):
                 err("MISSING_VOICE", f"Missing voice audio for line '{lid}' in {E.voice_dir}", line=lid)
