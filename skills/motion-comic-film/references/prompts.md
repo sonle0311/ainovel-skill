@@ -54,7 +54,7 @@ Whenever a character changes stage across the story (e.g., `stage01_inner_discip
 
 - Generate a **new 5-panel Character Design Sheet** using the exact same 5-panel pure-white-background format above.
 - **ALWAYS pass the base `<slug>.jpg` (Stage 1) as the reference image (`ImagePaths` / `--ref`)** and instruct: *"Preserve the exact facial identity, age, eye shape, jawline, and body proportions from the reference sheet; change ONLY the outfit, hair state, injuries/weathering, and props for this story stage."*
-- Scene shots in that arc MUST reference `<slug>__stageNN_<label>.jpg` instead of an outdated stage!
+- **Hard Intra-Chapter Stage-Switch Rule (NEVER mix stages):** Before writing `prompts.json`, mark the **exact line ID** where any character transitions stage *mid-chapter* (e.g., wounded / robes torn / bloodstained / puts on mask / changes outfit). Every shot BEFORE that line MUST reference Stage N (`<slug>.jpg`), and **every single shot AT OR AFTER that line MUST switch exclusively to Stage N+1 (`<slug>__stageNN_<label>.jpg`)** — NEVER pass the clean Stage 1 ref into a post-injury/post-fall scene, and NEVER leave two conflicting stage refs in the same shot!
 
 ### 3. Location Concept Design Sheet (`02_cast/locations/<loc_slug>.jpg`)
 
