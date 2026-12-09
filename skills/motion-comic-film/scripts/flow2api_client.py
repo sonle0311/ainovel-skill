@@ -31,6 +31,7 @@ import mimetypes
 import os
 import random
 import re
+import ssl
 import threading
 import time
 import urllib.error
@@ -677,6 +678,13 @@ def classify_http_error(status: int, body_text: str, retry_after_header: Optiona
 # HTTP Client + Concurrency Limiter + Async Job API
 # ---------------------------------------------------------------------------
 
+def _default_ssl_context() -> ssl.SSLContext:
+    cafile = os.environ.get("SSL_CERT_FILE") or os.environ.get("REQUESTS_CA_BUNDLE") or os.environ.get("CURL_CA_BUNDLE")
+    if cafile and Path(cafile).exists():
+        return ssl.create_default_context(cafile=cafile)
+    return ssl.create_default_context()
+
+
 class Flow2APIClient:
     def __init__(
         self,
@@ -685,7 +693,8 @@ class Flow2APIClient:
         sleep_fn: Callable[[float], None] = time.sleep,
     ) -> None:
         self.config = config or Flow2APIConfig.from_env()
-        self._opener = opener or (lambda req, timeout: urllib.request.urlopen(req, timeout=timeout))
+        self._ssl_ctx = _default_ssl_context()
+        self._opener = opener or (lambda req, timeout: urllib.request.urlopen(req, timeout=timeout, context=self._ssl_ctx))
         self._sleep = sleep_fn
         self._img_sem = threading.BoundedSemaphore(self.config.max_parallel_image)
         self._vid_sem = threading.BoundedSemaphore(self.config.max_parallel_video)
@@ -693,7 +702,7 @@ class Flow2APIClient:
         self._last_send = 0.0
 
     def _headers(self, extra: Optional[Dict[str, str]] = None, gemini: bool = False) -> Dict[str, str]:
-        h: Dict[str, str] = {"Accept": "application/json"}
+        h: Dict[str, str] = {"Accept": "application/json", "User-Agent": "ainovel-flow2api/1.0"}
         if gemini:
             h["x-goog-api-key"] = self.config.api_key
         else:
