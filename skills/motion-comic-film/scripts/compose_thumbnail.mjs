@@ -42,7 +42,7 @@ const channelName = esc(spec.channelName || '');
 const episodeBadge = esc(spec.episodeBadge || 'TẬP 01');
 const seriesTitle = esc(spec.seriesTitle || '');
 const hookLines = String(spec.hook || '').split('\n').map(l => l.trim()).filter(Boolean);
-const hookHtml = hookLines.map(esc).join('<br>');
+const hookHtml = hookLines.map(l => `<span class="hook-line">${esc(l)}</span>`).join('');
 const subtitle = esc(spec.subtitle || '');
 
 const html16x9 = `<!doctype html><html><head><meta charset="utf-8"><style>
@@ -71,7 +71,7 @@ const html16x9 = `<!doctype html><html><head><meta charset="utf-8"><style>
     color: ${gold}; text-shadow: 0 2px 10px rgba(0,0,0,0.95);
   }
   .content {
-    position: absolute; left: 44px; top: 122px; width: 650px; display: flex; flex-direction: column; gap: 18px;
+    position: absolute; left: 44px; top: 118px; width: 650px; display: flex; flex-direction: column; gap: 16px;
   }
   .ep-badge {
     display: inline-flex; align-items: center; gap: 10px; align-self: flex-start;
@@ -83,17 +83,13 @@ const html16x9 = `<!doctype html><html><head><meta charset="utf-8"><style>
   }
   .hook {
     font-size: ${hookLines.some(l => l.length > 16) ? '68px' : '78px'};
-    font-weight: 900; line-height: 1.08; letter-spacing: -0.5px; text-transform: uppercase;
-    color: #fff9ee;
-    -webkit-text-stroke: 2.5px rgba(10,6,6,0.92);
+    font-weight: 900; line-height: 1.18; letter-spacing: -0.3px; text-transform: uppercase;
+    color: #fff3cf;
+    -webkit-text-stroke: 3px rgba(12,6,6,0.95);
     paint-order: stroke fill;
-    text-shadow: 0 8px 26px rgba(0,0,0,0.95), 0 0 36px rgba(200,38,34,0.55);
+    text-shadow: 0 5px 0 rgba(16,6,6,0.95), 0 10px 26px rgba(0,0,0,0.95), 0 0 38px rgba(200,38,34,0.72);
   }
-  .hook-accent {
-    background: linear-gradient(180deg, #fffdf6 0%, #ffe6a8 62%, #d99b38 100%);
-    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
-    filter: drop-shadow(0 5px 12px rgba(0,0,0,0.95)) drop-shadow(0 0 22px rgba(200,38,34,0.55));
-  }
+  .hook-line { display: block; }
   .divider {
     display: flex; align-items: center; gap: 10px; width: 320px; margin: 2px 0;
   }
@@ -116,7 +112,7 @@ const html16x9 = `<!doctype html><html><head><meta charset="utf-8"><style>
   ${(logoUri || channelName) ? `<div class="brand">${logoUri ? `<img src="${logoUri}">` : ''}<div class="brand-text">${channelName}</div></div>` : ''}
   <div class="content">
     <div class="ep-badge">${episodeBadge}</div>
-    <div class="hook"><span class="hook-accent">${hookHtml}</span></div>
+    <div class="hook">${hookHtml}</div>
     <div class="divider"><div class="diamond"></div><span></span></div>
     <div class="series">${seriesTitle}</div>
     ${subtitle ? `<div class="sub">${subtitle}</div>` : ''}
@@ -132,8 +128,8 @@ const html9x16 = `<!doctype html><html><head><meta charset="utf-8"><style>
     background: linear-gradient(180deg, rgba(6,6,11,0.90) 0%, rgba(6,6,11,0.45) 55%, rgba(0,0,0,0) 100%);
   }
   .scrim-bot {
-    position: absolute; bottom: 0; left: 0; right: 0; height: 860px;
-    background: linear-gradient(0deg, rgba(5,5,9,0.97) 0%, rgba(7,7,13,0.88) 46%, rgba(8,8,14,0.42) 76%, rgba(0,0,0,0) 100%);
+    position: absolute; bottom: 0; left: 0; right: 0; height: 820px;
+    background: linear-gradient(0deg, rgba(5,5,9,0.97) 0%, rgba(7,7,13,0.90) 48%, rgba(8,8,14,0.40) 76%, rgba(0,0,0,0) 100%);
   }
   .border-frame {
     position: absolute; inset: 22px; border: 2px solid rgba(229,193,123,0.28); pointer-events: none;
@@ -155,10 +151,10 @@ const html9x16 = `<!doctype html><html><head><meta charset="utf-8"><style>
     box-shadow: 0 8px 26px rgba(200,38,34,0.6);
     color: #fff8eb; font-size: 32px; font-weight: 900; letter-spacing: 2.5px; text-transform: uppercase;
   }
-  /* Placed above bottom 22% safe zone (TikTok / Shorts caption area) */
+  /* Placed cleanly below character chest/hands and above bottom TikTok caption zone */
   .lower-block {
-    position: absolute; left: 56px; right: 92px; bottom: 390px;
-    display: flex; flex-direction: column; align-items: center; text-align: center; gap: 22px;
+    position: absolute; left: 56px; right: 72px; bottom: 295px;
+    display: flex; flex-direction: column; align-items: center; text-align: center; gap: 18px;
   }
   .series {
     font-family: Georgia, "Times New Roman", serif;
@@ -171,17 +167,14 @@ const html9x16 = `<!doctype html><html><head><meta charset="utf-8"><style>
   .divider span { height: 2.5px; flex: 1; background: linear-gradient(90deg, rgba(229,193,123,0), ${gold}, rgba(229,193,123,0)); }
   .diamond { width: 12px; height: 12px; background: ${gold}; transform: rotate(45deg); box-shadow: 0 0 12px ${gold}; }
   .hook {
-    font-size: ${hookLines.some(l => l.length > 15) ? '84px' : '96px'};
-    font-weight: 900; line-height: 1.07; letter-spacing: -0.5px; text-transform: uppercase;
-    color: #fff9ee;
-    -webkit-text-stroke: 3px rgba(10,6,6,0.94);
+    font-size: ${hookLines.some(l => l.length > 15) ? '84px' : '94px'};
+    font-weight: 900; line-height: 1.18; letter-spacing: -0.3px; text-transform: uppercase;
+    color: #fff3cf;
+    -webkit-text-stroke: 3.5px rgba(12,6,6,0.96);
     paint-order: stroke fill;
+    text-shadow: 0 6px 0 rgba(16,6,6,0.96), 0 12px 28px rgba(0,0,0,0.96), 0 0 42px rgba(200,38,34,0.74);
   }
-  .hook-accent {
-    background: linear-gradient(180deg, #fffdf6 0%, #ffe6a8 60%, #d99b38 100%);
-    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
-    filter: drop-shadow(0 8px 18px rgba(0,0,0,0.95)) drop-shadow(0 0 28px rgba(200,38,34,0.6));
-  }
+  .hook-line { display: block; }
   .sub {
     font-size: 30px; font-weight: 600; color: #e2d9c6; line-height: 1.3;
     text-shadow: 0 3px 14px rgba(0,0,0,0.95); max-width: 820px;
@@ -198,7 +191,7 @@ const html9x16 = `<!doctype html><html><head><meta charset="utf-8"><style>
   <div class="lower-block">
     <div class="series">${seriesTitle}</div>
     <div class="divider"><span></span><div class="diamond"></div><span></span></div>
-    <div class="hook"><span class="hook-accent">${hookHtml}</span></div>
+    <div class="hook">${hookHtml}</div>
     ${subtitle ? `<div class="sub">${subtitle}</div>` : ''}
   </div>
 </body></html>`;

@@ -224,7 +224,7 @@ function title(a, end) {
   if (end) {
     let curY = baseY + sx(122);
     const epNum = P.source_chapter ? `HẾT TẬP ${String(P.source_chapter).padStart(2, '0')}` : '';
-    const subLines = [...(P.endCard || [])];
+    const subLines = (P.endCard || []).filter(l => l.trim().toLowerCase() !== mainTitle.trim().toLowerCase());
     if (epNum && !subLines.some(l => l.toUpperCase().includes('TẬP'))) subLines.unshift(epNum);
     subLines.forEach((l, i) => {
       X.font = `600 ${sx(i === 0 ? 34 : 28)}px ${P.font}`;
