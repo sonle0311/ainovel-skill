@@ -122,7 +122,14 @@ def synth_vieneu(text: str, out_raw: Path, spk_cfg: Dict[str, Any], api_url: Opt
         if ref_text:
             kwargs["ref_text"] = ref_text
     elif voice_name:
-        kwargs["voice"] = tts.get_preset_voice(voice_name) if hasattr(tts, "get_preset_voice") else voice_name
+        if hasattr(tts, "get_preset_voice"):
+            try:
+                kwargs["voice"] = tts.get_preset_voice(voice_name)
+            except Exception:
+                print(f"[tts] preset voice '{voice_name}' not found; falling back to 'Ngọc Huyền'", file=sys.stderr)
+                kwargs["voice"] = tts.get_preset_voice("Ngọc Huyền")
+        else:
+            kwargs["voice"] = voice_name
     audio = tts.infer(**kwargs)
     tts.save(audio, str(out_raw))
 
@@ -183,6 +190,7 @@ def main() -> None:
     ap.add_argument("--provider", default="auto", choices=["auto", "vieneu", "qwen3-mlx", "edge", "macos"])
     ap.add_argument("--api-url", default=None, help="Optional local HTTP endpoint for VieNeu-TTS or Qwen3-TTS server")
     ap.add_argument("--force", action="store_true", help="Regenerate existing voice/<id>.wav files")
+    ap.add_argument("--only", default="", help="Comma-separated line IDs to synthesize (implies force for those lines)")
     args = ap.parse_args()
 
     sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -207,12 +215,16 @@ def main() -> None:
     E.voice_dir.mkdir(parents=True, exist_ok=True)
     E.out_dir.mkdir(parents=True, exist_ok=True)
 
+    only_ids = {x.strip() for x in args.only.split(",") if x.strip()}
     generated = 0
     skipped = 0
     for item in lines:
         lid = item["id"]
+        if only_ids and lid not in only_ids:
+            skipped += 1
+            continue
         wav = E.voice_dir / f"{lid}.wav"
-        if wav.exists() and not args.force:
+        if wav.exists() and not args.force and not only_ids:
             skipped += 1
             continue
 
@@ -230,7 +242,7 @@ def main() -> None:
         else:
             synth_macos(item["text"], raw, spk_cfg)
 
-        pitch = float(spk_cfg.get("pitch_semitones", 0.0)) if provider == "macos" else 0.0
+        pitch = float(spk_cfg.get("pitch_semitones", spk_cfg.get("pitch", 0.0)))
         reverb = bool(spk_cfg.get("reverb", False))
         normalize_wav(raw, wav, pitch_semitones=pitch, reverb=reverb)
         raw.unlink(missing_ok=True)

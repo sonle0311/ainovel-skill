@@ -26,7 +26,15 @@ async function boot() {
   CUES = await J('cues.json'); SH = await J(SDIR + 'shots.json');
   SH.forEach((s, i) => { s.t0 = i === 0 ? 0 : T0[s.line] - (P.lead ?? .35) + (s.dt || 0); });
   SH.forEach((s, i) => { s.t1 = i + 1 < SH.length ? SH[i + 1].t0 : window.DUR; });
-  const names = [...new Set(SH.flatMap(s => [s.img, s.alt && s.alt.img].filter(Boolean)))];
+  const normAlt = s => {
+    if (!s.alt) return null;
+    if (typeof s.alt === 'string') {
+      return { img: s.alt, mode: s.altMode || 'once', frac: s.altAt ?? 0.45, fade: s.altFade ?? 0.55, period: s.altPeriod ?? 2.4, at: s.altLine };
+    }
+    return s.alt.img ? s.alt : null;
+  };
+  SH.forEach(s => { s._alt = normAlt(s); });
+  const names = [...new Set(SH.flatMap(s => [s.img, s._alt && s._alt.img].filter(Boolean)))];
   await Promise.all(names.map(n => new Promise(r => { const im = new Image(); im.onload = r; im.onerror = () => { console.error('missing image', n); r(); }; im.src = HIDIR + n + '.jpg'; IM[n] = im; })));
   P.end = CUES.length ? CUES[CUES.length - 1].t1 + 2.2 : window.DUR - 4;
   window.render(0); window.READY = true;
@@ -36,7 +44,21 @@ function drawImg(ctx, name, s, t) {
   const v = IM[name]; if (!v || !v.width) return; const w = v.width, h = v.height;
   const k = ss((t - s.t0) / Math.max(1, s.t1 - s.t0)), [x0, y0, z0, x1, y1, z1] = s.kb || [.5, .42, 1, .5, .4, 1.12];
   let cx = lerp(x0, x1, k) * w, cy = lerp(y0, y1, k) * h, z = lerp(z0, z1, k);
-  if (s.shakeAt) { const a = t - T0[s.shakeAt]; if (a > 0 && a < .6) { const q = (1 - a / .6) * 28; cx += q * (hash(Math.floor(t * 24)) - .5); cy += q * (hash(Math.floor(t * 24) + 5) - .5); } }
+  const punch = s.zoomPunch ?? (s.shake ? 0.04 : 0);
+  if (punch > 0) {
+    const pt = t - s.t0;
+    if (pt >= 0 && pt < 0.36) z *= 1 + punch * Math.sin((pt / 0.36) * Math.PI);
+  }
+  const shakeStart = s.shakeAt ? T0[s.shakeAt] : (s.shake ? s.t0 : null);
+  if (shakeStart !== null && shakeStart !== undefined) {
+    const a = t - shakeStart;
+    const amp = typeof s.shake === 'number' ? s.shake : 1;
+    if (a >= 0 && a < .65) {
+      const q = (1 - a / .65) * 28 * amp;
+      cx += q * (hash(Math.floor(t * 24)) - .5);
+      cy += q * (hash(Math.floor(t * 24) + 5) - .5);
+    }
+  }
   const sc = Math.max(W / w, H / h) * 1.012 * z, hw = W / 2 / sc, hh = H / 2 / sc;
   cx = Math.min(w - hw, Math.max(hw, cx)); cy = Math.min(h - hh, Math.max(hh, cy));
   const step = Math.floor(t * 8), b = (P.boil ?? .9) * (s.boil ?? 1), jx = b * 1.6 * (hash(step * 1.31) - .5), jy = b * 1.6 * (hash(step * 2.17 + 3) - .5), jr = b * .0012 * (hash(step * 3.7 + 9) - .5);
@@ -47,10 +69,10 @@ function drawImg(ctx, name, s, t) {
 }
 function drawShot(ctx, tmp, tmpx, s, t) {
   drawImg(ctx, s.img, s, t);
-  if (s.alt) { const a = s.alt, lt = t - s.t0, d = s.t1 - s.t0; let k = 0;
-    if (a.mode === 'loop') { const ph = (lt / a.period) % 1; k = ph < .5 ? seg(ph, .38, .5) : 1 - seg(ph, .88, 1); }
-    else if (a.at) k = seg(t, T0[a.at] + (a.dt || 0), T0[a.at] + (a.dt || 0) + (a.fade || .5));
-    else k = seg(lt, d * (a.frac ?? .5), d * (a.frac ?? .5) + (a.fade || .6));
+  if (s._alt) { const a = s._alt, lt = t - s.t0, d = Math.max(.05, s.t1 - s.t0); let k = 0;
+    if (a.mode === 'loop') { const ph = (lt / (a.period || 2.4)) % 1; k = ph < .5 ? seg(ph, .38, .5) : 1 - seg(ph, .88, 1); }
+    else if (a.at && T0[a.at] !== undefined) k = seg(t, T0[a.at] + (a.dt || 0), T0[a.at] + (a.dt || 0) + (a.fade || .5));
+    else k = seg(lt, d * (a.frac ?? .45), d * (a.frac ?? .45) + (a.fade || .55));
     if (k > 0) { const cam = s._cam; drawImg(tmpx, a.img, s, t); s._cam = cam; ctx.globalAlpha = k; ctx.drawImage(tmp, 0, 0); ctx.globalAlpha = 1; } }
   if (s.sepia) { ctx.globalCompositeOperation = 'color'; ctx.fillStyle = 'rgba(120,92,56,.8)'; ctx.fillRect(0, 0, W, H); ctx.globalCompositeOperation = 'source-over'; }
   if (s.dark) { ctx.fillStyle = `rgba(0,0,0,${1 - s.dark})`; ctx.fillRect(0, 0, W, H); }
@@ -70,14 +92,35 @@ function embers(t, a) { for (let i = 0; i < 42; i++) { const x = (hash(i + 11) *
     X.fillStyle = `rgba(255,${95 + Math.floor(90 * hash(i))},45,${.58 * a * tw})`; X.beginPath(); X.arc(x, y, sx(1.8 + 2.8 * hash(i + 3)), 0, 7); X.fill(); } }
 function subs(t) {
   let c = CUES.find(c => t >= c.t0 && t < c.t1); if (!c) return;
+  const spk = c.speaker || 'narrator';
   if (c.text.length > 95) { const parts = (c.text.match(/[^.!?…]+[.!?…]*\s*/g) || [c.text]).reduce((a, p) => { if (a.length && (a[a.length - 1] + p).length < 70) a[a.length - 1] += p; else a.push(p); return a; }, []);
-    const u = (t - c.t0) / (c.t1 - c.t0) * c.text.length; let acc = 0, pick = parts[parts.length - 1]; for (const p of parts) { if (u < acc + p.length) { pick = p; break; } acc += p.length; } c = { text: pick.trim() }; }
+    const u = (t - c.t0) / Math.max(.05, c.t1 - c.t0) * c.text.length; let acc = 0, pick = parts[parts.length - 1]; for (const p of parts) { if (u < acc + p.length) { pick = p; break; } acc += p.length; } c = { text: pick.trim(), speaker: spk }; }
+  const styles = P.speakerStyles || {};
+  const st = styles[spk] || (spk === 'kiem_linh' ? { color: '#ffd0c4', glow: 'rgba(195,28,22,.85)', labelColor: '#ff7060' } : (spk !== 'narrator' ? { color: '#fff8e7', labelColor: '#e2c48c' } : {}));
   const fs = sx(46), maxW = W * .833; X.font = `600 ${fs}px ${P.font}`; X.textAlign = 'center'; X.textBaseline = 'middle';
   const words = c.text.split(' '); let lines = [], cur = '';
   for (const w of words) { if (X.measureText(cur + ' ' + w).width > maxW && cur) { lines.push(cur); cur = w; } else cur = cur ? cur + ' ' + w : w; } lines.push(cur);
   if (lines.length === 2) { let bd = 1e9; for (let i = 1; i < words.length; i++) { const a = words.slice(0, i).join(' '), b = words.slice(i).join(' '), wa = X.measureText(a).width, wb = X.measureText(b).width; if (wa <= maxW && wb <= maxW && Math.abs(wa - wb) < bd) { bd = Math.abs(wa - wb); lines = [a, b]; } } }
   const y0 = H * .854 - (lines.length - 1) * fs * .67;
-  lines.forEach((l, i) => { X.lineWidth = sx(9); X.strokeStyle = 'rgba(0,0,0,.85)'; X.lineJoin = 'round'; X.strokeText(l, W / 2, y0 + i * fs * 1.35); X.fillStyle = P.subColor || '#f4efe4'; X.fillText(l, W / 2, y0 + i * fs * 1.35); });
+  const label = (P.showSpeakerTag !== false && spk !== 'narrator' && P.speakerLabels && P.speakerLabels[spk]) ? P.speakerLabels[spk] : '';
+  if (label) {
+    const lfs = sx(24), ly = y0 - fs * 0.92;
+    X.save(); X.font = `700 ${lfs}px ${P.font}`;
+    const tw = X.measureText(label).width, padX = sx(18), pillH = sx(36), pillW = tw + padX * 2;
+    X.fillStyle = 'rgba(12,12,18,.74)'; X.strokeStyle = st.labelColor || '#d4b47c'; X.lineWidth = sx(2);
+    X.beginPath(); if (X.roundRect) X.roundRect(W / 2 - pillW / 2, ly - pillH / 2, pillW, pillH, sx(10)); else X.rect(W / 2 - pillW / 2, ly - pillH / 2, pillW, pillH); X.fill(); X.stroke();
+    X.fillStyle = st.labelColor || '#ecd39f'; X.fillText(label, W / 2, ly + sx(1)); X.restore();
+    X.font = `600 ${fs}px ${P.font}`;
+  }
+  lines.forEach((l, i) => {
+    X.save();
+    if (st.glow) { X.shadowColor = st.glow; X.shadowBlur = sx(18); }
+    X.lineWidth = sx(9); X.strokeStyle = 'rgba(0,0,0,.88)'; X.lineJoin = 'round';
+    X.strokeText(l, W / 2, y0 + i * fs * 1.35);
+    X.fillStyle = st.color || P.subColor || '#f4efe4';
+    X.fillText(l, W / 2, y0 + i * fs * 1.35);
+    X.restore();
+  });
 }
 function title(a, end) { X.fillStyle = `rgba(0,0,0,${a})`; X.fillRect(0, 0, W, H); X.globalAlpha = a; X.textAlign = 'center'; X.textBaseline = 'middle';
   let fs = sx(150); X.font = `700 ${fs}px ${P.titleFont}`; while (X.measureText(P.title || '').width > W * .86 && fs > 20) { fs *= .94; X.font = `700 ${fs}px ${P.titleFont}`; }
@@ -92,7 +135,17 @@ window.render = function (t) {
   if (s.smoke) smoke(t, s, s.smoke);
   if (s.flick) { const f = .05 + .07 * Math.max(0, Math.sin(t * 23) * Math.sin(t * 7.3)) + (hash(Math.floor(t * 12)) > .94 ? .14 : 0); X.fillStyle = `rgba(0,0,0,${f * s.flick})`; X.fillRect(0, 0, W, H); }
   if (s.mist) mist(t, s.mist); if (s.dust) dust(t, s.dust); if (s.embers) embers(t, s.embers); if (s.rain) rain(t, s.rain);
-  if (s.flash) { const fa = t - s.t0; if (fa >= 0 && fa < .42) { X.fillStyle = `rgba(220,245,255,${(1 - fa / .42) * .55 * s.flash})`; X.fillRect(0, 0, W, H); } }
+  if (s.flash || s.crimsonFlash) {
+    const fa = t - s.t0;
+    if (fa >= 0 && fa < .45) {
+      const isCrimson = s.crimsonFlash || s.flash === 'crimson';
+      const isGold = s.flash === 'gold';
+      const power = typeof s.flash === 'number' ? s.flash : (typeof s.crimsonFlash === 'number' ? s.crimsonFlash : 1);
+      const rgb = s.flashColor || (isCrimson ? '195,22,26' : (isGold ? '255,216,130' : '220,245,255'));
+      X.fillStyle = `rgba(${rgb},${(1 - fa / .45) * (isCrimson ? .48 : .55) * power})`;
+      X.fillRect(0, 0, W, H);
+    }
+  }
   if (s.flashAt) { const fa = t - T0[s.flashAt]; if (fa >= 0 && fa < .45) { X.fillStyle = `rgba(255,255,255,${(1 - fa / .45) * .65})`; X.fillRect(0, 0, W, H); } }
   const v = X.createRadialGradient(W / 2, H * .47, W * .39, W / 2, H * .47, W * 1.16); v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,.55)'); X.fillStyle = v; X.fillRect(0, 0, W, H);
   const g = X.createLinearGradient(0, H * .72, 0, H); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(.55, 'rgba(0,0,0,.72)'); g.addColorStop(1, 'rgba(0,0,0,.95)'); X.fillStyle = g; X.fillRect(0, H * .72, W, H * .28);

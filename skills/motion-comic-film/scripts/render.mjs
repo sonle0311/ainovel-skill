@@ -2,12 +2,19 @@
 // Render a stage page to video: node render.mjs <project-dir> [--fps 24] [--workers 2] [--out out/video.mp4] [--stills 1,5.5,30] [--from s --to s]
 // The project dir must contain index.html (copy of stage/index.html) exposing window.READY, window.DUR and window.render(t).
 // Uses the system Chrome through playwright-core (npm install in this folder once). Frames are JPEG screenshots piped to ffmpeg.
-import http from 'http'; import fs from 'fs'; import path from 'path'; import { spawn, execFileSync } from 'child_process';
+import http from 'http'; import fs from 'fs'; import os from 'os'; import path from 'path'; import { fileURLToPath } from 'url'; import { spawn, execFileSync } from 'child_process';
 import { chromium } from 'playwright-core';
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2), dir = path.resolve(args[0] || '.'), opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d; };
-const tiered = fs.existsSync(path.join(dir, '.build', 'index.html'));
+const tiered = fs.existsSync(path.join(dir, '.build', 'index.html')) || fs.existsSync(path.join(dir, 'script', 'shots.json'));
+const canonicalStage = path.resolve(__dirname, '..', 'stage', 'index.html');
+if (tiered && !args.includes('--keep-stage') && fs.existsSync(canonicalStage)) {
+  fs.mkdirSync(path.join(dir, '.build'), { recursive: true });
+  fs.copyFileSync(canonicalStage, path.join(dir, '.build', 'index.html'));
+}
 const defaultOut = tiered ? '.build/out/video.mp4' : 'out/video.mp4';
-const FPS = +opt('--fps', 24), WK = +opt('--workers', 2), out = path.resolve(dir, opt('--out', defaultOut)), stills = opt('--stills', '');
+const defaultWk = Math.max(2, Math.min(4, os.cpus().length || 2));
+const FPS = +opt('--fps', 24), WK = +opt('--workers', defaultWk), out = path.resolve(dir, opt('--out', defaultOut)), stills = opt('--stills', '');
 if (!tiered && !fs.existsSync(path.join(dir, 'index.html'))) { console.error('no index.html or .build/index.html in', dir); process.exit(2); }
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
 const server = http.createServer((q, r) => { const p = path.join(dir, decodeURIComponent(q.url.split('?')[0])); const f = p.endsWith(path.sep) ? p + 'index.html' : p;

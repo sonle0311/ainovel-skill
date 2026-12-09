@@ -36,15 +36,233 @@ def read_json(path: Path, default: Any = None) -> Any:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def detect_speaker(text: str, prev_text: str, char_map: List[tuple]) -> str:
-    """Heuristically attribute quoted dialogue lines to a character slug without LLM tokens."""
-    has_quote = any(q in text for q in ('"', "“", "”", "«"))
+QUOTE_OPEN_RE = re.compile(r'[“"«]')
+QUOTE_CLOSE_RE = re.compile(r'[”"»]')
+QUOTED_SPAN_RE = re.compile(r'“[^”]*”|"[^"]*"|«[^»]*»')
+KIEM_LINH_CUE_RE = re.compile(r'(kiếm linh|giọng nói cổ xưa|vang thẳng vào thức hải|giọng khàn cổ xưa)', re.IGNORECASE)
+
+
+def _strip_quoted_text(text: str) -> tuple[str, str]:
+    """Split line into (outside_quotes, inside_quotes), handling split multi-line quotes."""
+    inside_parts: List[str] = []
+
+    def _collect(m: re.Match) -> str:
+        inside_parts.append(m.group(0)[1:-1])
+        return " "
+
+    rem = QUOTED_SPAN_RE.sub(_collect, text)
+    # Handle unclosed opening quote at end of line: `... nói: “Huynh…`
+    if "“" in rem:
+        before, after = rem.split("“", 1)
+        inside_parts.append(after)
+        rem = before
+    # Handle closing quote from previous line at start of line: `lên đàn đi.” ...`
+    if "”" in rem:
+        before, after = rem.split("”", 1)
+        inside_parts.append(before)
+        rem = after
+    return re.sub(r"\s+", " ", rem).strip(), " ".join(inside_parts).strip()
+
+
+def _has_unclosed_quote(text: str) -> bool:
+    opens = text.count("“")
+    closes = text.count("”")
+    if opens > closes:
+        return True
+    if text.count('"') % 2 == 1 and "“" not in text and "”" not in text:
+        return True
+    return False
+
+
+def _match_char_in_text(
+    zone: str,
+    char_map: List[tuple],
+    *,
+    pick_last: bool = False,
+    allow_pronouns: bool = True,
+) -> str | None:
+    if not zone:
+        return None
+    low = zone.lower()
+    if KIEM_LINH_CUE_RE.search(low):
+        return "kiem_linh"
+    # Filter out object/meta phrases like "của Lăng Uyên", "nhìn Lục Trầm", "vào ngực Thẩm Tịch", "bỏ hẳn hai chữ sư tôn"
+    cleaned = re.sub(
+        r"\b(nhìn\s+thẳng\s+vào|ngước\s+nhìn|nhìn|về\s+phía|trước\s+mặt|bên\s+cạnh|trên\s+tóc|"
+        r"vào\s+ngực|vào\s+người|vào\s+mặt|đập\s+thẳng\s+vào|bỏ\s+hẳn|hai\s+chữ|của|cho|tới|với)\s+[^,.;:!?]+",
+        " ",
+        low,
+    )
+    named = [(a, s) for a, s in char_map if a not in ("nàng", "y", "hắn")]
+    pronouns = [(a, s) for a, s in char_map if a in ("nàng", "y", "hắn")] if allow_pronouns else []
+
+    def _scan(text_to_scan: str, entries: List[tuple]) -> str | None:
+        best_pos = -1 if pick_last else 10**9
+        best_slug = None
+        best_len = 0
+        for alias_lower, slug in entries:
+            m_iter = list(re.finditer(rf"(?<!\w){re.escape(alias_lower)}(?!\w)", text_to_scan))
+            if not m_iter:
+                continue
+            pos = m_iter[-1].start() if pick_last else m_iter[0].start()
+            if pick_last:
+                if pos > best_pos or (pos == best_pos and len(alias_lower) > best_len):
+                    best_pos, best_slug, best_len = pos, slug, len(alias_lower)
+            else:
+                if pos < best_pos or (pos == best_pos and len(alias_lower) > best_len):
+                    best_pos, best_slug, best_len = pos, slug, len(alias_lower)
+        return best_slug
+
+    # Priority: named subject in cleaned clause -> pronoun subject in cleaned clause -> named anywhere -> pronoun anywhere
+    return (
+        _scan(cleaned, named)
+        or _scan(cleaned, pronouns)
+        or (_scan(low, named) if allow_pronouns else None)
+        or _scan(low, pronouns)
+    )
+
+
+def _build_speaker_tables(characters: Dict[str, Any] | None) -> tuple[List[tuple], List[tuple], Dict[str, str]]:
+    """Return (alias_map, self_pronoun_map, slug_to_label) from characters.json."""
+    alias_map: List[tuple] = []
+    slug_to_label: Dict[str, str] = {}
+    female_slugs: set[str] = set()
+    protagonist_slug: str | None = None
+    for c in (characters or {}).get("characters", []):
+        name = (c.get("name") or "").strip()
+        if not name:
+            continue
+        slug = slugify(name)
+        slug_to_label[slug] = name.upper()
+        if c.get("role") == "protagonist" and protagonist_slug is None:
+            protagonist_slug = slug
+        alias_map.append((name.lower(), slug))
+        for al in c.get("aliases") or []:
+            al_clean = str(al).strip().lower()
+            if al_clean and len(al_clean) >= 3:
+                alias_map.append((al_clean, slug))
+        desc = f"{c.get('desire', '')} {c.get('flaw', '')} {c.get('voice_signature', '')}".lower()
+        if any(k in desc for k in ("nàng", "cô nương", "sư muội", "vị hôn thê", "nữ")):
+            female_slugs.add(slug)
+
+    alias_map.sort(key=lambda x: len(x[0]), reverse=True)
+
+    # Strictly unambiguous first-person self-pronouns from address_matrix
+    AMBIGUOUS_SELF = {"ta", "tôi", "con", "ngươi", "các hạ", "muội", "huynh", "sư đệ", "sư huynh", "đệ tử"}
+    pronoun_owners: Dict[str, set[str]] = {}
+    for row in (characters or {}).get("address_matrix") or []:
+        sp = slugify(row.get("speaker", ""))
+        raw_self = str(row.get("self_pronoun", ""))
+        for token in re.split(r"[/,;]+", raw_self):
+            tok = token.strip().lower()
+            if tok and tok not in AMBIGUOUS_SELF and len(tok) >= 3:
+                pronoun_owners.setdefault(tok, set()).add(sp)
+    self_pronoun_map = [
+        (tok, next(iter(owners)))
+        for tok, owners in pronoun_owners.items()
+        if len(owners) == 1
+    ]
+    self_pronoun_map.sort(key=lambda x: len(x[0]), reverse=True)
+
+    if len(female_slugs) == 1:
+        alias_map.append(("nàng", next(iter(female_slugs))))
+    if protagonist_slug:
+        alias_map.append(("y", protagonist_slug))
+
+    return alias_map, self_pronoun_map, slug_to_label
+
+
+def detect_speaker(
+    text: str,
+    prev_text: str,
+    char_map: List[tuple],
+    *,
+    prev_speaker: str = "narrator",
+    prev2_text: str = "",
+    next_text: str = "",
+    self_pronoun_map: List[tuple] | None = None,
+) -> str:
+    """Attribute quoted dialogue lines accurately using outside-quote cues, continuation, and address_matrix."""
+    has_quote = any(q in text for q in ('"', "“", "”", "«", "»"))
     if not has_quote:
         return "narrator"
-    search_zone = f"{prev_text} {text}".lower()
-    for name_lower, slug in char_map:
-        if name_lower in search_zone:
+
+    outside_cur, inside_cur = _strip_quoted_text(text)
+    outside_prev, inside_prev = _strip_quoted_text(prev_text)
+    outside_prev2, _ = _strip_quoted_text(prev2_text)
+
+    # Identify vocative listeners addressed directly inside quotes (so they are not mistaken for the speaker)
+    vocative_slugs: set[str] = set()
+    for seg_q in re.split(r"[.!?…]+", inside_cur):
+        seg_low = seg_q.strip().lower()
+        if not seg_low:
+            continue
+        head = seg_low.split(",", 1)[0].strip()
+        for alias_lower, slug in char_map:
+            if alias_lower not in ("nàng", "y", "hắn") and (head == alias_lower or head.startswith(alias_lower + " ")):
+                vocative_slugs.add(slug)
+
+    non_voc_map = [(a, s) for a, s in char_map if s not in vocative_slugs] or char_map
+
+    # 1. Continuation of an unclosed quote from previous line (unless a new named character speaks outside)
+    if _has_unclosed_quote(prev_text) and prev_speaker != "narrator" and not _match_char_in_text(outside_cur, non_voc_map, allow_pronouns=False):
+        return prev_speaker
+
+    # 2. Explicit speaker outside quotes in the CURRENT line (if line starts with quote, pick first subject after quote; else pick last subject before colon/quote)
+    starts_with_quote = text.lstrip().startswith(('“', '"', '«'))
+    spk_cur = _match_char_in_text(outside_cur, non_voc_map, pick_last=not starts_with_quote)
+    if spk_cur:
+        return spk_cur
+
+    # 3. Previous line ended with ':' introducing a speaker (e.g. `Lăng Uyên trầm giọng:`)
+    if prev_text.rstrip().endswith(":"):
+        spk_prev_colon = _match_char_in_text(outside_prev, non_voc_map, pick_last=True)
+        if spk_prev_colon:
+            return spk_prev_colon
+
+    # 4. Unambiguous self-pronoun inside the quote (e.g. `vi sư`, `bổn tọa`, `lão nô`, `bổn sứ`)
+    inside_low = f" {inside_cur.lower()} "
+    for pron, slug in (self_pronoun_map or []):
+        if re.search(rf"(?<!\w){re.escape(pron)}(?!\w)", inside_low):
             return slug
+
+    # 5. Standalone short opening quote followed immediately by voice/subject attribution on NEXT line
+    if not outside_cur and next_text:
+        outside_next, _ = _strip_quoted_text(next_text)
+        if outside_next and not any(q in next_text for q in ('"', "“", "”", "«")):
+            is_voice_next = bool(re.match(r"^(tiếng\s+\w+|giọng(\s+nói)?|lời\s+\w+)", outside_next, re.IGNORECASE))
+            if is_voice_next:
+                for alias_lower, slug in non_voc_map:
+                    if alias_lower not in ("nàng", "y", "hắn") and re.search(rf"(?<!\w){re.escape(alias_lower)}(?!\w)", outside_next.lower()):
+                        return slug
+            spk_next = _match_char_in_text(outside_next, non_voc_map, pick_last=False, allow_pronouns=False)
+            if spk_next:
+                return spk_next
+
+    # 6. Continuation paragraph by same speaker (previous line was dialogue by same speaker and not a question)
+    if prev_speaker != "narrator" and not prev_text.rstrip().endswith(("?", "?”", '?"')):
+        if prev_speaker not in vocative_slugs:
+            return prev_speaker
+
+    # 7. Dialogue ping-pong reply: previous line asked a question addressing character X inside quotes
+    if prev_text.rstrip().endswith(("?", "?”", '?"')) and inside_prev:
+        addressed = _match_char_in_text(inside_prev, char_map, pick_last=True, allow_pronouns=False)
+        if addressed and addressed != prev_speaker:
+            return addressed
+
+    # 8. Subject of previous narration line (excluding object phrases like `vào ngực Thẩm Tịch`); if prev used `ông/lão/hắn`, check prev2_text
+    spk_prev_subj = _match_char_in_text(outside_prev, non_voc_map, pick_last=True, allow_pronouns=False)
+    if spk_prev_subj:
+        return spk_prev_subj
+    if outside_prev2:
+        spk_prev2 = _match_char_in_text(outside_prev2, non_voc_map, pick_last=True, allow_pronouns=False)
+        if spk_prev2:
+            return spk_prev2
+
+    spk_prev = _match_char_in_text(outside_prev, non_voc_map, pick_last=True)
+    if spk_prev:
+        return spk_prev
+
     return "narrator"
 
 
@@ -61,14 +279,9 @@ def split_prose_to_lines(
       - standard:       ~55-65 lines (~5-8 min), prioritizing dialogue & key beats
       - shorts:         ~14-18 lines (~1-1.5 min) for vertical teasers
     """
-    char_map: List[tuple] = []
-    for c in (characters or {}).get("characters", []):
-        name = (c.get("name") or "").strip()
-        if name:
-            char_map.append((name.lower(), slugify(name)))
-    char_map.sort(key=lambda x: len(x[0]), reverse=True)
+    char_map, self_pronoun_map, _ = _build_speaker_tables(characters)
 
-    lines_out: List[Dict[str, Any]] = []
+    raw_chunks: List[Dict[str, Any]] = []
     idx = 1
 
     # Strip leading markdown H1/H2 chapter heading
@@ -76,7 +289,6 @@ def split_prose_to_lines(
     # Split into paragraphs; treat '---' / '***' as scene breaks
     raw_blocks = re.split(r"\n\s*\n", body)
     pending_scene_break = False
-    prev_text = ""
 
     for block in raw_blocks:
         clean = block.strip()
@@ -98,32 +310,45 @@ def split_prose_to_lines(
             if not s:
                 continue
             if buf and len(buf) + 1 + len(s) > max_chars:
-                entry: Dict[str, Any] = {
-                    "id": f"{idx:03d}",
-                    "speaker": detect_speaker(buf, prev_text, char_map),
-                    "text": buf,
-                }
+                entry: Dict[str, Any] = {"id": f"{idx:03d}", "text": buf}
                 if pending_scene_break:
                     entry["brk"] = 2
                     pending_scene_break = False
-                lines_out.append(entry)
-                prev_text = buf
+                raw_chunks.append(entry)
                 idx += 1
                 buf = s
             else:
                 buf = f"{buf} {s}".strip() if buf else s
         if buf:
-            entry = {
-                "id": f"{idx:03d}",
-                "speaker": detect_speaker(buf, prev_text, char_map),
-                "text": buf,
-            }
+            entry = {"id": f"{idx:03d}", "text": buf}
             if pending_scene_break:
                 entry["brk"] = 2
                 pending_scene_break = False
-            lines_out.append(entry)
-            prev_text = buf
+            raw_chunks.append(entry)
             idx += 1
+
+    lines_out: List[Dict[str, Any]] = []
+    prev_text = ""
+    prev2_text = ""
+    prev_speaker = "narrator"
+    for i, item in enumerate(raw_chunks):
+        next_text = raw_chunks[i + 1]["text"] if i + 1 < len(raw_chunks) else ""
+        spk = detect_speaker(
+            item["text"],
+            prev_text,
+            char_map,
+            prev_speaker=prev_speaker,
+            prev2_text=prev2_text,
+            next_text=next_text,
+            self_pronoun_map=self_pronoun_map,
+        )
+        out_item: Dict[str, Any] = {"id": item["id"], "speaker": spk, "text": item["text"]}
+        if "brk" in item:
+            out_item["brk"] = item["brk"]
+        lines_out.append(out_item)
+        prev2_text = prev_text
+        prev_text = item["text"]
+        prev_speaker = spk
 
     target_caps = {"full": None, "standard": 60, "shorts": 16}
     cap = target_caps.get(mode)
@@ -272,6 +497,8 @@ def main() -> None:
         fonts_dst.write_text("/* optional: @font-face rules for project.json \"font\" and \"titleFont\" */\n", encoding="utf-8")
 
     # Project config -> script/project.json
+    _, _, speaker_labels = _build_speaker_tables(characters)
+    speaker_labels.setdefault("kiem_linh", "KIẾM LINH")
     size = [1080, 1920] if args.aspect == "9:16" else [1920, 1080]
     ch_title = ch_sum.get("title") or f"Chapter {args.chapter}"
     film_title = f"{novel.get('title', 'UNTITLED')} — {ch_title}"
@@ -285,6 +512,7 @@ def main() -> None:
         "endCard": [novel.get("title", "AI Novel Studio"), ch_title],
         "titleAt": None,
         "boil": 0.9,
+        "speakerLabels": speaker_labels,
     }
     (film_dir / "script" / "project.json").write_text(json.dumps(proj_cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
@@ -354,19 +582,40 @@ def main() -> None:
     if args.force or not shots_path.exists():
         shots_path.write_text(json.dumps(shots_timeline, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
-    # Shared voices.json -> 02_cast/voices.json (VieNeu-TTS priority for Vietnamese)
+    # Shared voices.json -> 02_cast/voices.json (VieNeu-TTS multi-voice casting for Vietnamese)
     voices_path = cast_dir / "voices.json"
     if args.force or not voices_path.exists():
         is_vi = novel.get("language", "vi") == "vi"
-        voices_default = {
-            "default_speaker": "narrator",
-            "speakers": {
-                "narrator": {"vieneu_voice": "Ngọc Huyền"} if is_vi else {"qwen_prompt": "Calm atmospheric storyteller"},
-                "male_lead": {"vieneu_voice": "Thiện Minh"} if is_vi else {"qwen_prompt": "Young resolute male"},
-                "female_lead": {"vieneu_voice": "Ngọc Huyền"} if is_vi else {"qwen_prompt": "Expressive female lead"},
-                "antagonist": {"vieneu_voice": "Đức Trí"} if is_vi else {"qwen_prompt": "Deep cold authoritative male"},
-            },
+        male_pool = ["Hải Đăng", "Thiền Tâm Đức", "Xuân Vĩnh", "Thiện Minh", "Thanh Bình", "Đức Trí", "Quang Sơn"]
+        female_pool = ["Ngọc Linh", "Trúc Ly", "Đoan Trang", "Quỳnh Anh", "Mỹ Duyên"]
+        speakers_map: Dict[str, Any] = {
+            "narrator": {"vieneu_voice": "Ngọc Huyền"} if is_vi else {"qwen_prompt": "Calm atmospheric storyteller"},
         }
+        m_i, f_i = 0, 0
+        for c in (characters or {}).get("characters", []):
+            cname = (c.get("name") or "").strip()
+            if not cname:
+                continue
+            slug = slugify(cname)
+            desc = f"{c.get('desire', '')} {c.get('flaw', '')} {c.get('voice_signature', '')}".lower()
+            is_female = any(k in desc for k in ("nàng", "cô nương", "sư muội", "vị hôn thê", "nữ"))
+            if is_vi:
+                if is_female:
+                    vname = female_pool[f_i % len(female_pool)]
+                    f_i += 1
+                else:
+                    vname = male_pool[m_i % len(male_pool)]
+                    m_i += 1
+                speakers_map[slug] = {"vieneu_voice": vname}
+            else:
+                speakers_map[slug] = {"qwen_prompt": c.get("voice_signature") or f"Expressive {c.get('role', 'character')} voice"}
+        speakers_map.setdefault(
+            "kiem_linh",
+            {"vieneu_voice": "Đức Trí", "pitch_semitones": -2.5, "reverb": True}
+            if is_vi
+            else {"qwen_prompt": "Ancient raspy ethereal whisper", "reverb": True},
+        )
+        voices_default = {"default_speaker": "narrator", "speakers": speakers_map}
         voices_path.write_text(json.dumps(voices_default, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     print(json.dumps({

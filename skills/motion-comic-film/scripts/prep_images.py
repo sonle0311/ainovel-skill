@@ -20,7 +20,7 @@ for p in files:
     if Image and '--no-patch' not in sys.argv:
         im = Image.open(p).convert('RGB'); w, h = im.size; bw, bh = int(w * .16), int(h * .085); x0, y0 = w - bw, h - bh
         patch = im.crop((x0 - bw, y0, x0, h)).transpose(Image.FLIP_LEFT_RIGHT); mask = Image.new('L', (bw, bh), 0); mask.paste(255, (int(bw * .18), int(bh * .18), bw, bh))
-        im.paste(patch, (x0, y0), mask.filter(ImageFilter.GaussianBlur(bw * .08))); src = P / 'out' / ('.patched-' + p.stem + '.png'); im.save(src)
+        im.paste(patch, (x0, y0), mask.filter(ImageFilter.GaussianBlur(bw * .08))); src = E.out_dir / ('.patched-' + p.stem + '.png'); im.save(src)
     subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-i', str(src), '-vf', 'scale=iw*2:ih*2:flags=lanczos,unsharp=5:5:0.9:5:5:0.0', '-q:v', '2', str(dst)], check=True)
     if src != p: src.unlink()
     print(dst)
@@ -29,4 +29,4 @@ if '--sheet' in sys.argv and Image:
         sh = Image.new('RGB', (5 * 300, 2 * 540))
         for i, p in enumerate(files[k:k + 10]):
             im = Image.open(p).convert('RGB'); im.thumbnail((300, 540)); ImageDraw.Draw(im).text((6, 4), p.stem, fill=(255, 255, 0)); sh.paste(im, ((i % 5) * 300, (i // 5) * 540))
-        sh.save(P / 'out' / f'sheet-{k // 10:02d}.jpg', quality=85); print(P / 'out' / f'sheet-{k // 10:02d}.jpg')
+        sh.save(E.out_dir / f'sheet-{k // 10:02d}.jpg', quality=85); print(E.out_dir / f'sheet-{k // 10:02d}.jpg')

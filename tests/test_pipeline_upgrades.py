@@ -1,0 +1,196 @@
+#!/usr/bin/env python3
+"""Unit tests for motion-comic-film pipeline upgrades:
+  - Speaker attribution (`chapter_to_motion_comic.detect_speaker` / `split_prose_to_lines`)
+  - Pre-flight consistency & Stage Drift validator (`validate_episode.py`)
+  - Audio sidechain ducking & multi-mood music cues (`mix.build_filter_graph`)
+  - Stage HTML shorthand `alt`/`shake`/`crimsonFlash`/speaker subtitle support
+"""
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPTS_DIR = Path(__file__).resolve().parent.parent / "skills" / "motion-comic-film" / "scripts"
+STAGE_HTML = Path(__file__).resolve().parent.parent / "skills" / "motion-comic-film" / "stage" / "index.html"
+sys.path.insert(0, str(SCRIPTS_DIR))
+
+import chapter_to_motion_comic as cmc
+import mix
+import validate_episode as ve
+
+
+SAMPLE_CHARACTERS = {
+    "characters": [
+        {"name": "Thẩm Tịch", "aliases": ["Đại sư huynh"], "role": "protagonist", "desire": "Báo thù"},
+        {"name": "Lăng Uyên", "aliases": ["Lăng chưởng môn", "Sư tôn"], "role": "antagonist", "desire": "Cướp cốt"},
+        {"name": "Tô Vãn Ngưng", "aliases": ["Vãn Ngưng", "Tô sư muội"], "role": "deuteragonist", "desire": "Nàng muốn giữ gia tộc"},
+        {"name": "Lục Trầm", "aliases": ["Lục sư đệ"], "role": "antagonist", "desire": "Đoạt vị"},
+    ],
+    "address_matrix": [
+        {"speaker": "Lăng Uyên", "listener": "Thẩm Tịch", "self_pronoun": "vi sư / bổn tọa", "target_pronoun": "ngươi"},
+        {"speaker": "Tô Vãn Ngưng", "listener": "Thẩm Tịch", "self_pronoun": "muội", "target_pronoun": "Thẩm sư huynh"},
+    ],
+}
+
+
+class TestSpeakerAttribution(unittest.TestCase):
+    def test_vietnamese_dialogue_attribution(self):
+        prose = (
+            "# Chương 1: Thử nghiệm\n\n"
+            "“Thẩm sư huynh.”\n\n"
+            "Giọng nói quen thuộc vang lên sau lưng. Tô Vãn Ngưng bước tới.\n\n"
+            "“Ngoài đàn gió lớn lắm,” nàng khẽ cúi mắt. “Muội pha sẵn chén trà.”\n\n"
+            "“Tay muội lạnh quá,” Thẩm Tịch đặt chén xuống khay, chỉnh trâm trên tóc nàng.\n\n"
+            "Lăng Uyên trầm giọng:\n\n"
+            "“Thẩm Tịch, mười năm qua vi sư đối đãi với ngươi thế nào?”\n\n"
+            "Thẩm Tịch ngẩng đầu: “Ân tái tạo, đệ tử khắc ghi. Không rõ sư tôn hỏi vậy là có ý gì?”\n\n"
+            "“Vậy vì cớ gì ngươi bán bản đồ?”\n\n"
+            "“Đủ rồi!”\n\n"
+            "Tiếng quát của Lăng Uyên chấn động quảng trường.\n\n"
+            "Một giọng nói cổ xưa vang thẳng vào thức hải:\n\n"
+            "“Giao kèo không, tiểu tử?”\n"
+        )
+        lines = cmc.split_prose_to_lines(prose, characters=SAMPLE_CHARACTERS, mode="full")
+        by_substr = lambda sub: next(l["speaker"] for l in lines if sub in l["text"])
+
+        self.assertEqual(by_substr("Thẩm sư huynh."), "to_van_ngung")
+        self.assertEqual(by_substr("Ngoài đàn gió lớn lắm"), "to_van_ngung")
+        self.assertEqual(by_substr("Tay muội lạnh quá"), "tham_tich")
+        self.assertEqual(by_substr("vi sư đối đãi"), "lang_uyen")
+        self.assertEqual(by_substr("Ân tái tạo"), "tham_tich")
+        self.assertEqual(by_substr("Vậy vì cớ gì ngươi bán bản đồ"), "lang_uyen")
+        self.assertEqual(by_substr("Đủ rồi!"), "lang_uyen")
+        self.assertEqual(by_substr("Giao kèo không"), "kiem_linh")
+
+
+class TestValidateEpisode(unittest.TestCase):
+    def _make_episode(self, tmp: Path) -> Path:
+        cast = tmp / "02_cast"
+        (cast / "refs").mkdir(parents=True)
+        (cast / "locations").mkdir(parents=True)
+        (cast / "props").mkdir(parents=True)
+        (cast / "refs" / "tham_tich.jpg").write_bytes(b"fake")
+        (cast / "refs" / "tham_tich__stage02_abyss_bloodbone.jpg").write_bytes(b"fake")
+        (cast / "locations" / "tang_kiem_uyen.jpg").write_bytes(b"fake")
+        (cast / "props" / "thanh_lien_kiem_cot.jpg").write_bytes(b"fake")
+        (cast / "voices.json").write_text(json.dumps({"speakers": {"narrator": {}, "tham_tich": {}}}), encoding="utf-8")
+
+        ep = tmp / "03_episodes" / "ep_001"
+        (ep / "script").mkdir(parents=True)
+        (ep / "media" / "img").mkdir(parents=True)
+        (ep / "media" / "voice").mkdir(parents=True)
+        (ep / ".build").mkdir(parents=True)
+        (ep / "script" / "lines.json").write_text(
+            json.dumps([
+                {"id": "001", "speaker": "narrator", "text": "Line one"},
+                {"id": "002", "speaker": "tham_tich", "text": "Line two"},
+                {"id": "003", "speaker": "tham_tich", "text": "Line three"},
+            ]),
+            encoding="utf-8",
+        )
+        (ep / "script" / "shots.json").write_text(
+            json.dumps([
+                {"img": "s01", "line": "001"},
+                {"img": "s02", "line": "002", "alt": "s02b", "shake": True},
+                {"img": "s03", "line": "003"},
+            ]),
+            encoding="utf-8",
+        )
+        return ep
+
+    def test_detects_stage_drift_error_and_allows_flashback(self):
+        with tempfile.TemporaryDirectory() as td:
+            ep = self._make_episode(Path(td))
+            (ep / "script" / "prompts.json").write_text(
+                json.dumps({
+                    "shots": [
+                        {"name": "s01", "line": "001", "refs": ["refs/tham_tich.jpg"], "scene": "Clean hero"},
+                        {"name": "s02", "line": "002", "refs": ["refs/tham_tich__stage02_abyss_bloodbone.jpg"], "scene": "Abyss blood"},
+                        {"name": "s03", "line": "003", "refs": ["refs/tham_tich.jpg"], "scene": "Still in abyss"},
+                    ]
+                }),
+                encoding="utf-8",
+            )
+            rep = ve.validate_episode(ep)
+            self.assertFalse(rep["ok"])
+            codes = [e["code"] for e in rep["errors"]]
+            self.assertIn("STAGE_DRIFT", codes)
+
+            # Marking s03 as flashback clears the STAGE_DRIFT error
+            pdata = json.loads((ep / "script" / "prompts.json").read_text(encoding="utf-8"))
+            pdata["shots"][2]["flashback"] = True
+            (ep / "script" / "prompts.json").write_text(json.dumps(pdata), encoding="utf-8")
+            rep2 = ve.validate_episode(ep)
+            self.assertTrue(rep2["ok"])
+
+    def test_detects_missing_media_and_stage_mismatch_hint(self):
+        with tempfile.TemporaryDirectory() as td:
+            ep = self._make_episode(Path(td))
+            (ep / "script" / "prompts.json").write_text(
+                json.dumps({
+                    "shots": [
+                        {"name": "s01", "line": "001", "refs": ["refs/tham_tich.jpg"], "scene": "Hero in abyss with blood and bone"},
+                    ]
+                }),
+                encoding="utf-8",
+            )
+            rep = ve.validate_episode(ep, check_media=True)
+            self.assertFalse(rep["ok"])
+            err_codes = {e["code"] for e in rep["errors"]}
+            warn_codes = {w["code"] for w in rep["warnings"]}
+            self.assertIn("MISSING_SHOT_IMAGE", err_codes)
+            self.assertIn("MISSING_ALT_IMAGE", err_codes)
+            self.assertIn("MISSING_VOICE", err_codes)
+            self.assertIn("STAGE_MISMATCH_HINT", warn_codes)
+
+
+class TestMixFilterGraph(unittest.TestCase):
+    def test_sidechain_ducking_default_on(self):
+        ins, flt = mix.build_filter_graph(
+            dur=120.0,
+            voice_path=Path("voice.wav"),
+            music="music.wav",
+            amb="rain.wav",
+            duck=True,
+        )
+        fc = ";".join(flt)
+        self.assertIn("asplit=2[v_mix][v_sc]", fc)
+        self.assertIn("[mus_raw][v_sc]sidechaincompress=", fc)
+        self.assertIn("loudnorm=I=-14:TP=-1.5:LRA=9", fc)
+        self.assertIn("-stream_loop", ins)
+
+    def test_multi_mood_music_cues(self):
+        tm = {"dur": 90.0, "lines": {"001": {"t": 0.3, "d": 3.0}, "010": {"t": 45.0, "d": 4.0}}}
+        ins, flt = mix.build_filter_graph(
+            dur=90.0,
+            voice_path=Path("voice.wav"),
+            music_cues=[
+                {"file": "calm.wav", "from": "001", "to": "010", "db": -22, "fade": 2.0},
+                {"file": "battle.wav", "from": "010", "to": 90.0, "db": -20, "fade": 1.5},
+            ],
+            tm=tm,
+            duck=True,
+        )
+        fc = ";".join(flt)
+        self.assertIn("[mc0]", fc)
+        self.assertIn("[mc1]", fc)
+        self.assertIn("[mc0][mc1]amix=inputs=2:normalize=0[mus_raw]", fc)
+        self.assertIn("sidechaincompress=", fc)
+
+
+class TestStageHtmlContracts(unittest.TestCase):
+    def test_stage_supports_shorthand_alt_shake_and_speakers(self):
+        html = STAGE_HTML.read_text(encoding="utf-8")
+        self.assertIn("normAlt", html)
+        self.assertIn("typeof s.alt === 'string'", html)
+        self.assertIn("s.shake ? s.t0", html)
+        self.assertIn("crimsonFlash", html)
+        self.assertIn("speakerLabels", html)
+        self.assertIn("speaker: spk", html)
+
+
+if __name__ == "__main__":
+    unittest.main()

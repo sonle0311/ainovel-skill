@@ -24,7 +24,7 @@ t = cfg.get('start', 0.3); timing, cues, ins, flt = {}, [], [], []
 for n, l in enumerate(lines):
     f = src(l['id']); d = dur(f)
     t += 0 if n == 0 else l.get('gap', 1.6 if l.get('brk') == 2 else 0.4)
-    timing[l['id']] = {'t': round(t, 3), 'd': round(d, 3)}; cues.append({'t0': round(t - .05, 3), 't1': round(t + d + .3, 3), 'text': l['text']})
+    timing[l['id']] = {'t': round(t, 3), 'd': round(d, 3)}; cues.append({'t0': round(t - .05, 3), 't1': round(t + d + .3, 3), 'text': l['text'], 'speaker': l.get('speaker', 'narrator')})
     ins += ['-i', str(f)]; m = f",volume=enable='gte(t,{l['mute_from']})':volume=0" if 'mute_from' in l else ''
     flt.append(f"[{n}]aresample=48000,aformat=channel_layouts=mono{m},adelay={int(t * 1000)}[a{n}]"); t += d
 total = round(t + cfg.get('tail', 7.0), 3)
