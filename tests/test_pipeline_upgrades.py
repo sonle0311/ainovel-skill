@@ -18,6 +18,7 @@ STAGE_HTML = Path(__file__).resolve().parent.parent / "skills" / "motion-comic-f
 sys.path.insert(0, str(SCRIPTS_DIR))
 
 import chapter_to_motion_comic as cmc
+import make_thumbnails as mt
 import mix
 import validate_episode as ve
 
@@ -202,6 +203,54 @@ class TestStageHtmlContracts(unittest.TestCase):
         self.assertIn("crimsonFlash", html)
         self.assertIn("speakerLabels", html)
         self.assertIn("speaker: spk", html)
+        self.assertIn("drawWatermark", html)
+        self.assertIn("drawMicroIntro", html)
+        self.assertIn("brand/brand.json", html)
+
+
+class TestThumbnailsAndBranding(unittest.TestCase):
+    def test_build_thumbnail_jobs_validates_both_aspects(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "02_cast" / "refs").mkdir(parents=True)
+            (root / "02_cast" / "refs" / "hero.jpg").write_bytes(b"\xff\xd8\xff\xe0fake")
+            ep = root / "03_episodes" / "ep_001"
+            (ep / "script").mkdir(parents=True)
+            (ep / "script" / "project.json").write_text(
+                json.dumps({"title": "Huyết Thề Táng Kiếm — Chén Trà Mưa Đêm", "source_chapter": 1}),
+                encoding="utf-8",
+            )
+            E = mt.resolve_episode(ep)
+            meta, jobs = mt.build_thumbnail_jobs(
+                E,
+                hook="BỊ MÓC\nKIẾM CỐT!",
+                refs=["refs/hero.jpg"],
+            )
+            self.assertEqual(meta["episodeBadge"], "TẬP 01")
+            self.assertEqual(meta["seriesTitle"], "Huyết Thề Táng Kiếm")
+            self.assertEqual(len(jobs), 2)
+            self.assertEqual({j["aspect"] for j in jobs}, {"16:9", "9:16"})
+            self.assertTrue(all(len(j["ref"]) == 1 for j in jobs))
+            self.assertTrue(all("STRICTLY NO text" in j["prompt"] for j in jobs))
+
+    def test_prep_transparent_logo_keys_black_background(self):
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest("Pillow not installed")
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td) / "raw.jpg"
+            dst = Path(td) / "logo.png"
+            im = Image.new("RGB", (128, 128), (0, 0, 0))
+            for y in range(44, 84):
+                for x in range(44, 84):
+                    im.putpixel((x, y), (220, 40, 30))
+            im.save(src)
+            mt.prep_transparent_logo(src, dst, size=64)
+            out = Image.open(dst).convert("RGBA")
+            self.assertEqual(out.size, (64, 64))
+            self.assertEqual(out.getpixel((2, 2))[3], 0)
+            self.assertGreater(out.getpixel((32, 32))[3], 240)
 
 
 if __name__ == "__main__":

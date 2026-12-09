@@ -86,7 +86,10 @@ def main() -> None:
     refs_rel = os.path.relpath(E.refs_dir, P).replace("\\", "/")
     locs_rel = os.path.relpath(E.locations_dir, P).replace("\\", "/")
     props_rel = os.path.relpath(E.props_dir, P).replace("\\", "/")
+    brand_rel = os.path.relpath(E.brand_dir, P).replace("\\", "/")
+    thumbs_rel = os.path.relpath(E.thumbnails_dir, P).replace("\\", "/")
     img_rel = os.path.relpath(E.img_dir, P).replace("\\", "/")
+    brand_cfg = read_json(E.brand_json, {})
 
     # Map lines by id & index
     line_ids = [l["id"] for l in lines]
@@ -250,6 +253,27 @@ def main() -> None:
         if xh_rows else ""
     )
 
+    # Build Thumbnails HTML (16:9 YouTube & 9:16 TikTok/Shorts)
+    thumb_cards: List[str] = []
+    for t_file, t_label, t_cls in (
+        ("thumb_16x9.jpg", "YouTube Thumbnail (16:9 · 1280×720)", "aspect-16-9"),
+        ("thumb_9x16.jpg", "TikTok / Shorts Poster (9:16 · 1080×1920)", "aspect-9-16"),
+    ):
+        tf = E.thumbnails_dir / t_file
+        if tf.exists():
+            thumb_cards.append(f"""
+        <div class="card">
+          <div class="thumb {t_cls}"><img src="{html.escape(thumbs_rel)}/{html.escape(t_file)}" alt="{html.escape(t_label)}" /><span class="badge ok">READY</span></div>
+          <div class="meta"><h3>{html.escape(t_label)}</h3><div class="tags"><span class="tag fx">{html.escape(t_file)}</span></div></div>
+        </div>""")
+
+    brand_header_html = ""
+    if brand_cfg or E.logo_png.exists():
+        b_logo = f'<img src="{html.escape(brand_rel)}/logo.png" alt="Logo" style="width:44px;height:44px;object-fit:contain;border-radius:8px;background:#0e111a;padding:3px;border:1px solid var(--border);" />' if E.logo_png.exists() else ""
+        b_name = html.escape(brand_cfg.get("channel_name", ""))
+        b_handle = html.escape(brand_cfg.get("handle", ""))
+        brand_header_html = f'<div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">{b_logo}<div><div style="font-weight:700;color:#e5c17b;letter-spacing:1.2px;font-size:13px;text-transform:uppercase;">{b_name}</div><div style="font-size:12px;color:var(--muted);">{b_handle}</div></div></div>'
+
     dur_sec = timing.get("dur", 0)
     sec_per_img = round(dur_sec / max(1, len(unique_imgs)), 1) if dur_sec else 0
 
@@ -312,6 +336,7 @@ def main() -> None:
 <body>
   <header>
     <div>
+      {brand_header_html}
       <h1>{html.escape(cfg.get('title', P.name))}</h1>
       <p class="sub">Thư mục dự án: <code>{html.escape(str(P))}</code></p>
     </div>
@@ -319,6 +344,7 @@ def main() -> None:
       <div class="stat"><b>{ready_refs}/{len(novel_chars)}</b>Cast Refs</div>
       <div class="stat"><b>{len(loc_cards)}</b>Location Sheets</div>
       <div class="stat"><b>{len(prop_cards)}</b>Prop Sheets</div>
+      <div class="stat"><b>{len(thumb_cards)}/2</b>Thumbnails</div>
       <div class="stat"><b>{ready_shots}/{len(shots)} ({len(unique_imgs)} ảnh riêng)</b>Storyboard</div>
       <div class="stat"><b>{dur_sec:.1f}s (~{sec_per_img}s/ảnh)</b>Thời lượng</div>
       <div class="stat"><b>{len(lines)} câu · {len(sfx_prompts)} SFX</b>Âm thanh</div>
@@ -326,8 +352,9 @@ def main() -> None:
   </header>
 
   <section>
-    <h2>1. Video Thành Phẩm</h2>
+    <h2>1. Video Thành Phẩm &amp; Thumbnails (16:9 &amp; 9:16)</h2>
     <div class="video-wrap">{video_html}</div>
+    {f'<div class="grid" style="margin-top:18px;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));">{"".join(thumb_cards)}</div>' if thumb_cards else ''}
   </section>
 
   <section>

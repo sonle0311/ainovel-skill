@@ -38,6 +38,8 @@ class EpisodePaths:
     refs_dir: Path
     locations_dir: Path
     props_dir: Path
+    brand_dir: Path
+    thumbnails_dir: Path
     novel_dir: Optional[Path]
 
     @property
@@ -50,6 +52,10 @@ class EpisodePaths:
     def prompts_json(self) -> Path: return self.script_dir / "prompts.json"
     @property
     def sfx_prompts_json(self) -> Path: return self.script_dir / "sfx_prompts.json"
+    @property
+    def brand_json(self) -> Path: return self.brand_dir / "brand.json"
+    @property
+    def logo_png(self) -> Path: return self.brand_dir / "logo.png"
     @property
     def voices_json(self) -> Path:
         ep_v = self.script_dir / "voices.json"
@@ -98,6 +104,8 @@ def resolve_episode(ep_dir: str | Path, force_tiered: bool = False) -> EpisodePa
             refs_dir=cast_dir / "refs",
             locations_dir=cast_dir / "locations",
             props_dir=cast_dir / "props",
+            brand_dir=cast_dir / "brand",
+            thumbnails_dir=P / "media" / "thumbnails",
             novel_dir=novel_dir,
         )
 
@@ -118,5 +126,7 @@ def resolve_episode(ep_dir: str | Path, force_tiered: bool = False) -> EpisodePa
         refs_dir=P / "refs",
         locations_dir=P / "locations",
         props_dir=P / "props",
+        brand_dir=P / "brand",
+        thumbnails_dir=P / "thumbnails",
         novel_dir=novel_dir,
     )

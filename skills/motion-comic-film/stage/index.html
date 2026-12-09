@@ -9,15 +9,16 @@
 // Page contract for scripts/render.mjs: window.READY, window.DUR (seconds), window.render(t) deterministic.
 // Project files, all next to this page: project.json, timing.json, cues.json, shots.json, img/hi/<name>.jpg
 const C = document.getElementById('c'), X = C.getContext('2d');
-let W = 1080, H = 1920, P = {}, SH = [], CUES = [], T0 = {}, IM = {}, LA, LB, LAx, LBx;
+let W = 1080, H = 1920, P = {}, B = {}, LOGO = null, SH = [], CUES = [], T0 = {}, IM = {}, LA, LB, LAx, LBx;
 const ss = x => x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x), seg = (t, a, b) => ss((t - a) / (b - a)), lerp = (a, b, k) => a + (b - a) * k;
 const hash = n => { const s = Math.sin(n * 127.1) * 43758.5453; return s - Math.floor(s); };
 const J = async f => (await fetch(f)).json();
+const Jopt = async f => { try { const r = await fetch(f); return r.ok ? await r.json() : {}; } catch { return {}; } };
 async function boot() {
   const TIERED = location.pathname.includes('/.build/');
   const SDIR = TIERED ? '../script/' : '';
   const HIDIR = TIERED ? 'hi/' : 'img/hi/';
-  P = await J(SDIR + 'project.json'); [W, H] = P.size || [1080, 1920]; C.width = W; C.height = H;
+  P = await J(SDIR + 'project.json'); B = await Jopt('brand/brand.json'); [W, H] = P.size || [1080, 1920]; C.width = W; C.height = H;
   const mk = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; return c; };
   LA = mk(); LB = mk(); LAx = LA.getContext('2d'); LBx = LB.getContext('2d');
   P.font = P.font || 'Helvetica Neue, Arial, sans-serif'; P.titleFont = P.titleFont || 'Georgia, serif';
@@ -35,8 +36,12 @@ async function boot() {
   };
   SH.forEach(s => { s._alt = normAlt(s); });
   const names = [...new Set(SH.flatMap(s => [s.img, s._alt && s._alt.img].filter(Boolean)))];
-  await Promise.all(names.map(n => new Promise(r => { const im = new Image(); im.onload = r; im.onerror = () => { console.error('missing image', n); r(); }; im.src = HIDIR + n + '.jpg'; IM[n] = im; })));
-  P.end = CUES.length ? CUES[CUES.length - 1].t1 + 2.2 : window.DUR - 4;
+  await Promise.all([
+    ...names.map(n => new Promise(r => { const im = new Image(); im.onload = r; im.onerror = () => { console.error('missing image', n); r(); }; im.src = HIDIR + n + '.jpg'; IM[n] = im; })),
+    new Promise(r => { const im = new Image(); im.onload = () => { LOGO = im; r(); }; im.onerror = r; im.src = 'brand/logo.png'; }),
+  ]);
+  const outroDur = (B.outro && B.outro.enabled !== false && B.outro.duration_sec) ? B.outro.duration_sec : 4.5;
+  P.end = CUES.length ? Math.min(window.DUR - Math.max(2.5, outroDur * .65), CUES[CUES.length - 1].t1 + 1.8) : window.DUR - 4;
   window.render(0); window.READY = true;
 }
 const sx = v => v * W / 1080;   // layout was designed at 1080 wide
@@ -122,11 +127,130 @@ function subs(t) {
     X.restore();
   });
 }
-function title(a, end) { X.fillStyle = `rgba(0,0,0,${a})`; X.fillRect(0, 0, W, H); X.globalAlpha = a; X.textAlign = 'center'; X.textBaseline = 'middle';
-  let fs = sx(150); X.font = `700 ${fs}px ${P.titleFont}`; while (X.measureText(P.title || '').width > W * .86 && fs > 20) { fs *= .94; X.font = `700 ${fs}px ${P.titleFont}`; }
-  X.fillStyle = P.titleColor || '#b3201c'; X.fillText(P.title || '', W / 2, H * .47);
-  if (end) (P.endCard || []).forEach((l, i) => { X.font = `600 ${sx(i ? 30 : 34)}px ${P.font}`; X.fillStyle = i ? '#9d978b' : '#cfc8ba'; X.fillText(l, W / 2, H * .54 + i * sx(60)); });
-  X.globalAlpha = 1; }
+function drawWatermark(fadeOut) {
+  const wm = B.watermark;
+  if (!wm || wm.enabled === false) return;
+  const alpha = (wm.opacity ?? 0.48) * (1 - fadeOut);
+  if (alpha <= 0.01) return;
+  const minDim = Math.min(W, H), sz = Math.round(minDim * (wm.size_pct ?? 0.068));
+  const padX = Math.round(W * 0.042), padY = Math.round(H * 0.032);
+  const pos = wm.position || 'top-right';
+  const showName = wm.show_name !== false && Boolean(B.channel_name);
+  const label = (B.channel_name || '').toUpperCase();
+  X.save(); X.globalAlpha = alpha;
+  const lfs = Math.max(16, Math.round(sz * 0.30));
+  X.font = `700 ${lfs}px ${P.font}`;
+  const tw = showName ? X.measureText(label).width : 0;
+  const gap = (LOGO && showName) ? Math.round(sz * 0.18) : 0;
+  const boxW = (LOGO ? sz : 0) + gap + tw;
+  let x = pos.includes('left') ? padX : (W - padX - boxW);
+  let y = pos.includes('bottom') ? (H - padY - sz) : padY;
+  if (LOGO && LOGO.width) {
+    X.save();
+    X.shadowColor = 'rgba(0,0,0,.65)'; X.shadowBlur = 10;
+    X.drawImage(LOGO, x, y, sz, sz);
+    X.restore();
+    x += sz + gap;
+  }
+  if (showName) {
+    X.textAlign = 'left'; X.textBaseline = 'middle';
+    X.lineWidth = 4; X.strokeStyle = 'rgba(0,0,0,.78)'; X.lineJoin = 'round';
+    X.strokeText(label, x, y + sz / 2);
+    X.fillStyle = B.gold_color || '#e5c17b';
+    X.fillText(label, x, y + sz / 2);
+  }
+  X.restore();
+}
+function drawMicroIntro(t) {
+  const intro = B.intro;
+  if (!intro || intro.mode !== 'cold_open_micro') return;
+  const t0 = intro.start_sec ?? 3.5, dur = intro.duration_sec ?? 2.6;
+  if (t < t0 || t > t0 + dur) return;
+  const a = seg(t, t0, t0 + 0.45) * (1 - seg(t, t0 + dur - 0.55, t0 + dur));
+  if (a <= 0.01) return;
+  const parts = (P.title || '').split(/\s+[—–-]\s+/);
+  const seriesName = parts[0] || P.title || '';
+  const epSub = parts[1] || '';
+  const cy = H * (W > H ? 0.18 : 0.16);
+  const slide = (1 - seg(t, t0, t0 + 0.55)) * sx(24);
+  X.save(); X.globalAlpha = a;
+  const bandH = sx(epSub ? 128 : 96);
+  const bg = X.createLinearGradient(0, cy - bandH / 2, W, cy - bandH / 2);
+  bg.addColorStop(0, 'rgba(8,8,14,0)'); bg.addColorStop(.18, 'rgba(8,8,14,.74)'); bg.addColorStop(.82, 'rgba(8,8,14,.74)'); bg.addColorStop(1, 'rgba(8,8,14,0)');
+  X.fillStyle = bg; X.fillRect(0, cy - bandH / 2 - slide * .2, W, bandH);
+  // Gold hairline accent
+  const gold = B.gold_color || '#e5c17b';
+  const lineW = W * 0.52 * seg(t, t0 + 0.05, t0 + 0.55);
+  X.fillStyle = gold; X.fillRect(W / 2 - lineW / 2, cy - bandH / 2, lineW, Math.max(2, sx(2)));
+  X.fillRect(W / 2 - lineW / 2, cy + bandH / 2 - Math.max(2, sx(2)), lineW, Math.max(2, sx(2)));
+  X.textAlign = 'center'; X.textBaseline = 'middle';
+  const chTag = (intro.show_channel !== false && B.channel_name) ? `${B.channel_name.toUpperCase()}  ·  TRÌNH CHIẾU` : '';
+  if (chTag) {
+    X.font = `700 ${sx(18)}px ${P.font}`; X.fillStyle = gold;
+    X.fillText(chTag, W / 2, cy - sx(epSub ? 38 : 22) - slide * .3);
+  }
+  X.font = `700 ${sx(38)}px ${P.titleFont}`; X.fillStyle = '#f8f3e8';
+  X.fillText(seriesName.toUpperCase(), W / 2, cy + sx(epSub ? 2 : 12) - slide * .2);
+  if (epSub) {
+    X.font = `600 ${sx(22)}px ${P.font}`; X.fillStyle = '#d3cbbd';
+    X.fillText(epSub, W / 2, cy + sx(38) - slide * .1);
+  }
+  X.restore();
+}
+function title(a, end) {
+  X.save();
+  X.fillStyle = `rgba(5,5,9,${a * 0.94})`; X.fillRect(0, 0, W, H);
+  X.globalAlpha = a; X.textAlign = 'center'; X.textBaseline = 'middle';
+  const accent = B.accent_color || P.titleColor || '#c82622';
+  const gold = B.gold_color || '#e5c17b';
+  const isWide = W > H;
+  const baseY = end ? (isWide ? H * .34 : H * .44) : H * .47;
+  if (end && LOGO && LOGO.width) {
+    const lsz = Math.round(Math.min(W, H) * 0.14);
+    X.save(); X.shadowColor = 'rgba(200,38,34,.45)'; X.shadowBlur = 24;
+    X.drawImage(LOGO, W / 2 - lsz / 2, baseY - lsz - sx(48), lsz, lsz);
+    X.restore();
+  }
+  if (end && B.channel_name) {
+    X.font = `700 ${sx(24)}px ${P.font}`; X.fillStyle = gold;
+    X.fillText(B.channel_name.toUpperCase() + (B.handle ? `  ·  ${B.handle}` : ''), W / 2, baseY - sx(26));
+  }
+  let fs = sx(isWide ? 72 : 110); X.font = `700 ${fs}px ${P.titleFont}`;
+  const mainTitle = (P.title || '').split(/\s+[—–-]\s+/)[0] || P.title || '';
+  while (X.measureText(mainTitle).width > W * .84 && fs > 24) { fs *= .94; X.font = `700 ${fs}px ${P.titleFont}`; }
+  X.fillStyle = accent; X.fillText(mainTitle, W / 2, baseY + sx(28));
+  // Decorative gold rule
+  X.fillStyle = gold; X.fillRect(W / 2 - sx(110), baseY + sx(76), sx(220), sx(2.5));
+  if (end) {
+    let curY = baseY + sx(122);
+    const epNum = P.source_chapter ? `HẾT TẬP ${String(P.source_chapter).padStart(2, '0')}` : '';
+    const subLines = [...(P.endCard || [])];
+    if (epNum && !subLines.some(l => l.toUpperCase().includes('TẬP'))) subLines.unshift(epNum);
+    subLines.forEach((l, i) => {
+      X.font = `600 ${sx(i === 0 ? 34 : 28)}px ${P.font}`;
+      X.fillStyle = i === 0 ? '#f0e9da' : '#b8b1a3';
+      X.fillText(l, W / 2, curY);
+      curY += sx(50);
+    });
+    if (P.nextEpisode) {
+      const pref = (B.outro && B.outro.next_episode_prefix) || 'Tập tiếp theo:';
+      X.font = `700 ${sx(26)}px ${P.font}`; X.fillStyle = gold;
+      X.fillText(`${pref} ${P.nextEpisode}`, W / 2, curY + sx(18));
+      curY += sx(64);
+    }
+    const cta = (B.outro && B.outro.enabled !== false && B.outro.cta) ? B.outro.cta : '';
+    if (cta) {
+      X.font = `600 ${sx(23)}px ${P.font}`;
+      const cw = Math.min(W * .84, X.measureText(cta).width + sx(48)), ch = sx(52);
+      const cy = isWide ? H * .84 : Math.min(H * .82, curY + sx(30));
+      X.fillStyle = 'rgba(200,38,34,.22)'; X.strokeStyle = gold; X.lineWidth = sx(2);
+      X.beginPath(); if (X.roundRect) X.roundRect(W / 2 - cw / 2, cy - ch / 2, cw, ch, sx(26)); else X.rect(W / 2 - cw / 2, cy - ch / 2, cw, ch);
+      X.fill(); X.stroke();
+      X.fillStyle = '#f8f2e4'; X.fillText(cta, W / 2, cy + sx(1));
+    }
+  }
+  X.restore();
+}
 window.render = function (t) {
   X.setTransform(1, 0, 0, 1, 0, 0); X.globalAlpha = 1; X.fillStyle = '#000'; X.fillRect(0, 0, W, H);
   const i = Math.max(0, SH.findIndex(s => t >= s.t0 && t < s.t1)), s = SH[i]; if (!s) return;
@@ -150,8 +274,10 @@ window.render = function (t) {
   const v = X.createRadialGradient(W / 2, H * .47, W * .39, W / 2, H * .47, W * 1.16); v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,.55)'); X.fillStyle = v; X.fillRect(0, 0, W, H);
   const g = X.createLinearGradient(0, H * .72, 0, H); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(.55, 'rgba(0,0,0,.72)'); g.addColorStop(1, 'rgba(0,0,0,.95)'); X.fillStyle = g; X.fillRect(0, H * .72, W, H * .28);
   const TI = P.titleAt; let ta = 0; if (TI) { ta = seg(t, TI[0], TI[0] + .4) * (1 - seg(t, TI[1] - .4, TI[1])); if (ta > 0) title(ta, false); }
-  if (!(TI && t >= TI[0] && t <= TI[1])) subs(t);
-  const ea = seg(t, P.end - .6, P.end + .6); if (ea > 0) title(ea, true);
+  const ea = seg(t, P.end - .6, P.end + .6);
+  drawWatermark(Math.max(ta, ea));
+  if (!(TI && t >= TI[0] && t <= TI[1]) && ea < .85) { drawMicroIntro(t); subs(t); }
+  if (ea > 0) title(ea, true);
 };
 boot();
 </script>

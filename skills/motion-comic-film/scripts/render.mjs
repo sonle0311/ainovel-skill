@@ -12,6 +12,23 @@ if (tiered && !args.includes('--keep-stage') && fs.existsSync(canonicalStage)) {
   fs.mkdirSync(path.join(dir, '.build'), { recursive: true });
   fs.copyFileSync(canonicalStage, path.join(dir, '.build', 'index.html'));
 }
+// Sync optional channel brand assets (02_cast/brand/{brand.json,logo.png}) into .build/brand/ inside HTTP root
+const brandCandidates = [
+  path.resolve(dir, '..', '..', '02_cast', 'brand'),
+  path.join(dir, '02_cast', 'brand'),
+  path.join(dir, 'brand'),
+];
+const srcBrandDir = brandCandidates.find(p => fs.existsSync(path.join(p, 'brand.json')) || fs.existsSync(path.join(p, 'logo.png')));
+if (srcBrandDir) {
+  const dstBrandDir = tiered ? path.join(dir, '.build', 'brand') : path.join(dir, 'brand');
+  if (path.resolve(srcBrandDir) !== path.resolve(dstBrandDir)) {
+    fs.mkdirSync(dstBrandDir, { recursive: true });
+    for (const fname of ['brand.json', 'logo.png']) {
+      const s = path.join(srcBrandDir, fname);
+      if (fs.existsSync(s)) fs.copyFileSync(s, path.join(dstBrandDir, fname));
+    }
+  }
+}
 const defaultOut = tiered ? '.build/out/video.mp4' : 'out/video.mp4';
 const defaultWk = Math.max(2, Math.min(4, os.cpus().length || 2));
 const FPS = +opt('--fps', 24), WK = +opt('--workers', defaultWk), out = path.resolve(dir, opt('--out', defaultOut)), stills = opt('--stills', '');
