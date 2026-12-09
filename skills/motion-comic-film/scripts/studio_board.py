@@ -282,6 +282,15 @@ def main() -> None:
     th, td {{ padding:10px 12px; border-bottom:1px solid var(--border); text-align:left; }}
     th {{ background:#1a2033; color:#cbd5e1; }}
     .video-wrap {{ display:flex; flex-direction:column; align-items:flex-start; gap:8px; }}
+    .f2a-panel {{ background:var(--card); border:1px solid var(--border); border-radius:12px; padding:18px; display:grid; grid-template-columns:1fr 1fr; gap:18px; }}
+    @media (max-width: 820px) {{ .f2a-panel {{ grid-template-columns:1fr; }} }}
+    .f2a-row {{ display:flex; flex-direction:column; gap:5px; margin-bottom:10px; }}
+    .f2a-row label {{ font-size:12px; color:var(--muted); font-weight:600; }}
+    .f2a-row select, .f2a-row input, .f2a-row textarea {{ background:#0d101b; color:var(--text); border:1px solid var(--border); border-radius:8px; padding:8px 10px; font-size:13px; }}
+    .f2a-grid2 {{ display:grid; grid-template-columns:1fr 1fr; gap:10px; }}
+    .f2a-err {{ background:rgba(239,68,68,.14); border:1px solid rgba(239,68,68,.45); color:#fecaca; padding:8px 10px; border-radius:8px; font-size:12px; display:none; }}
+    .f2a-note {{ font-size:12px; color:var(--muted); line-height:1.45; }}
+    .f2a-pre {{ background:#090b12; border:1px solid var(--border); border-radius:8px; padding:12px; font-size:12px; overflow:auto; max-height:280px; margin:0; color:#cbd5e1; }}
   </style>
 </head>
 <body>
@@ -317,6 +326,219 @@ def main() -> None:
     <h2>3. Bảng Phân Cảnh Storyboard ({len(shots)} Cảnh — Khớp Thoại & SFX)</h2>
     <div class="grid">{"".join(shot_cards)}</div>
   </section>
+
+  <section>
+    <h2>4. Flow2API Media Studio (Cấu hình hợp đồng chuẩn · Không chứa API Key)</h2>
+    <div class="f2a-panel">
+      <div>
+        <div class="f2a-grid2">
+          <div class="f2a-row">
+            <label for="f2a-kind">Loại Media</label>
+            <select id="f2a-kind">
+              <option value="image">Ảnh (Image Generation / Edit)</option>
+              <option value="video">Video (Veo / Omni)</option>
+            </select>
+          </div>
+          <div class="f2a-row">
+            <label for="f2a-model">Dòng Model ngắn</label>
+            <select id="f2a-model"></select>
+          </div>
+        </div>
+        <div class="f2a-grid2">
+          <div class="f2a-row" id="f2a-mode-wrap" style="display:none;">
+            <label for="f2a-mode">Chế độ Video (mode)</label>
+            <select id="f2a-mode"></select>
+          </div>
+          <div class="f2a-row">
+            <label for="f2a-aspect">Tỉ lệ khung hình (aspectRatio)</label>
+            <select id="f2a-aspect"></select>
+          </div>
+          <div class="f2a-row" id="f2a-size-wrap">
+            <label for="f2a-size">Kích thước ảnh (imageSize)</label>
+            <select id="f2a-size"></select>
+          </div>
+          <div class="f2a-row" id="f2a-dur-wrap" style="display:none;">
+            <label for="f2a-dur">Thời lượng Video (durationSeconds)</label>
+            <select id="f2a-dur"></select>
+          </div>
+        </div>
+        <div class="f2a-row">
+          <label for="f2a-prompt">Prompt tạo nội dung</label>
+          <textarea id="f2a-prompt" rows="2" placeholder="Nhập prompt tiếng Anh rõ ánh sáng, góc máy và nhân vật..."></textarea>
+        </div>
+        <div class="f2a-grid2">
+          <div class="f2a-row">
+            <label for="f2a-refs">Số ảnh tham chiếu đính kèm (đúng thứ tự đầu/cuối cho I2V)</label>
+            <input id="f2a-refs" type="number" min="0" max="10" value="0" />
+          </div>
+          <div class="f2a-row" id="f2a-ext-wrap" style="display:none;">
+            <label for="f2a-ext">Source Media ID (data-media-id từ stream)</label>
+            <input id="f2a-ext" type="text" placeholder="Chưa có data-media-id đã lưu" />
+          </div>
+        </div>
+        <div id="f2a-err" class="f2a-err"></div>
+        <p class="f2a-note">
+          🔒 <b>Bảo mật:</b> <code>FLOW2API_API_KEY</code> chỉ nằm ở backend/server (<code>~/.config/flow2api/env</code> hoặc biến môi trường), không bao giờ nhúng vào trình duyệt.<br/>
+          ⚠️ <b>Hủy tác vụ:</b> Đóng request hoặc <code>DELETE /v1/jobs/{{id}}</code> chỉ ngừng chờ và giải phóng slot phía ứng dụng, không bảo đảm hủy tác vụ đã gửi lên upstream Flow.
+        </p>
+      </div>
+      <div>
+        <label style="font-size:12px;color:var(--muted);font-weight:600;display:block;margin-bottom:6px;">Payload OpenAI-compatible chuẩn (POST /v1/chat/completions hoặc /v1/jobs)</label>
+        <pre id="f2a-out" class="f2a-pre"></pre>
+        <div id="f2a-preview" style="margin-top:10px;"></div>
+      </div>
+    </div>
+  </section>
+
+  <script>
+  (() => {{
+    const REGISTRY = {{
+      image: {{
+        "gemini-3.0-pro-image":       {{ aspects: ["16:9","9:16","1:1","4:3","3:4"], sizes: ["1K","2K","4K"], defaults: {{ aspectRatio:"16:9", imageSize:"1K" }} }},
+        "gemini-3.1-flash-image":     {{ aspects: ["16:9","9:16","1:1","4:3","3:4"], sizes: ["1K","2K","4K"], defaults: {{ aspectRatio:"16:9", imageSize:"1K" }} }},
+        "gemini-3.1-flash-lite-image":{{ aspects: ["16:9","9:16","1:1","4:3","3:4"], sizes: ["1K","2K","4K"], defaults: {{ aspectRatio:"16:9", imageSize:"1K" }} }}
+      }},
+      video: {{
+        "veo-3.1-lite": {{
+          defaultMode: "t2v",
+          modeDefaults: {{ t2v:{{d:8,a:"16:9"}}, i2v:{{d:4,a:"16:9"}}, r2v:{{d:8,a:"16:9"}} }},
+          rows: [
+            {{ mode:"t2v", aspects:["16:9","9:16"], durations:[4,6,8], minRefs:0, maxRefs:0, ext:false }},
+            {{ mode:"i2v", aspects:["16:9","9:16"], durations:[4,6],   minRefs:1, maxRefs:2, ext:false }},
+            {{ mode:"r2v", aspects:["16:9","9:16"], durations:[8],     minRefs:1, maxRefs:3, ext:false }}
+          ]
+        }},
+        "veo-3.1-lite-lower-priority": {{
+          defaultMode: "t2v",
+          modeDefaults: {{ t2v:{{d:8,a:"16:9"}}, i2v:{{d:4,a:"16:9"}}, r2v:{{d:8,a:"16:9"}} }},
+          rows: [
+            {{ mode:"t2v", aspects:["16:9","9:16"], durations:[4,6,8], minRefs:0, maxRefs:0, ext:false }},
+            {{ mode:"i2v", aspects:["16:9","9:16"], durations:[4,6],   minRefs:1, maxRefs:2, ext:false }},
+            {{ mode:"r2v", aspects:["16:9","9:16"], durations:[8],     minRefs:1, maxRefs:3, ext:false }}
+          ]
+        }},
+        "omni-1.2-flash": {{
+          defaultMode: "auto",
+          modeDefaults: {{ auto:{{d:8,a:"16:9"}}, i2v:{{d:8,a:"16:9"}}, extend:{{d:8,a:"16:9"}}, edit:{{d:8,a:"16:9"}} }},
+          rows: [
+            {{ mode:"i2v",    aspects:["16:9","9:16"], durations:[3,4,5,6,7,8,9,10], minRefs:1, maxRefs:2, ext:false }},
+            {{ mode:"i2v",    aspects:["16:9","9:16"], durations:[11,12,13,14,15],   minRefs:1, maxRefs:1, ext:false }},
+            {{ mode:"auto",   aspects:["16:9","9:16"], durations:[3,4,5,6,7,8,9,10,11,12,13,14,15], minRefs:0, maxRefs:10, ext:false }},
+            {{ mode:"extend", aspects:["16:9","9:16"], durations:[3,4,5,6,7,8,9,10], minRefs:0, maxRefs:0, ext:true }},
+            {{ mode:"edit",   aspects:["16:9","9:16"], durations:[3,4,5,6,7,8,9,10,11,12,13,14,15], minRefs:0, maxRefs:0, ext:true }}
+          ]
+        }}
+      }}
+    }};
+
+    const el = id => document.getElementById(id);
+    const kindEl = el("f2a-kind"), modelEl = el("f2a-model"), modeEl = el("f2a-mode"),
+          aspectEl = el("f2a-aspect"), sizeEl = el("f2a-size"), durEl = el("f2a-dur"),
+          promptEl = el("f2a-prompt"), refsEl = el("f2a-refs"), extEl = el("f2a-ext"),
+          errEl = el("f2a-err"), outEl = el("f2a-out");
+
+    function setOptions(sel, items, selected) {{
+      sel.replaceChildren();
+      for (const it of items) {{
+        const opt = document.createElement("option");
+        opt.value = String(it.value ?? it);
+        opt.textContent = String(it.label ?? it);
+        if (it.disabled) opt.disabled = true;
+        if (String(opt.value) === String(selected)) opt.selected = true;
+        sel.appendChild(opt);
+      }}
+    }}
+
+    function syncModels() {{
+      const k = kindEl.value;
+      const models = Object.keys(REGISTRY[k]);
+      setOptions(modelEl, models, models[0]);
+      el("f2a-mode-wrap").style.display = k === "video" ? "flex" : "none";
+      el("f2a-dur-wrap").style.display = k === "video" ? "flex" : "none";
+      el("f2a-size-wrap").style.display = k === "image" ? "flex" : "none";
+      syncModeAndParams();
+    }}
+
+    function syncModeAndParams() {{
+      const k = kindEl.value, m = modelEl.value;
+      if (k === "image") {{
+        const spec = REGISTRY.image[m];
+        setOptions(aspectEl, spec.aspects, spec.defaults.aspectRatio);
+        setOptions(sizeEl, spec.sizes, spec.defaults.imageSize);
+        el("f2a-ext-wrap").style.display = "none";
+      }} else {{
+        const spec = REGISTRY.video[m];
+        const hasExtId = extEl.value.trim().length > 0;
+        const modes = Object.keys(spec.modeDefaults).map(md => ({{
+          value: md,
+          label: (md === "extend" || md === "edit") && !hasExtId ? md + " (cần data-media-id)" : md
+        }}));
+        const curMode = spec.modeDefaults[modeEl.value] ? modeEl.value : spec.defaultMode;
+        setOptions(modeEl, modes, curMode);
+        syncVideoDeps();
+      }}
+      renderPayload();
+    }}
+
+    function syncVideoDeps() {{
+      const spec = REGISTRY.video[modelEl.value];
+      const md = modeEl.value;
+      const rows = spec.rows.filter(r => r.mode === md);
+      const aspects = [...new Set(rows.flatMap(r => r.aspects))];
+      const durs = [...new Set(rows.flatMap(r => r.durations))];
+      const def = spec.modeDefaults[md];
+      setOptions(aspectEl, aspects, def.a);
+      setOptions(durEl, durs.map(d => ({{ value: d, label: d + "s" }})), def.d);
+      el("f2a-ext-wrap").style.display = rows.some(r => r.ext) ? "flex" : "none";
+    }}
+
+    function renderPayload() {{
+      const k = kindEl.value, m = modelEl.value, prompt = promptEl.value.trim() || "A cinematic dark-fantasy Xianxia scene.";
+      const nRefs = Math.max(0, parseInt(refsEl.value || "0", 10));
+      let err = "";
+      let payload;
+      if (k === "image") {{
+        payload = {{
+          model: m,
+          messages: [{{ role: "user", content: nRefs > 0 ? [{{ type:"text", text: prompt }}, ...Array.from({{length:nRefs}}, (_,i) => ({{ type:"image_url", image_url:{{ url: "data:image/png;base64,<ref_" + (i+1) + ">" }} }}))] : prompt }}],
+          stream: true,
+          generationConfig: {{ imageConfig: {{ aspectRatio: aspectEl.value, imageSize: sizeEl.value }} }}
+        }};
+      }} else {{
+        const spec = REGISTRY.video[m];
+        const md = modeEl.value, dur = parseInt(durEl.value, 10);
+        const row = spec.rows.find(r => r.mode === md && r.durations.includes(dur));
+        if (!row) err = "Tổ hợp mode/thời lượng không có trong bảng đăng ký.";
+        else if (nRefs < row.minRefs || nRefs > row.maxRefs) err = `${{m}} mode=${{md}} (${{dur}}s) yêu cầu ${{row.minRefs}}–${{row.maxRefs}} ảnh tham chiếu (đang chọn ${{nRefs}}).`;
+        else if (row.ext && !extEl.value.trim()) err = "Chế độ extend/edit bị vô hiệu hóa khi chưa có source data-media-id hợp lệ từ kết quả stream.";
+
+        const parts = [{{ type: "text", text: prompt }}];
+        if (row && row.ext && extEl.value.trim()) parts.push({{ type: "image_url", image_url: {{ url: "extend://" + extEl.value.trim().replace(/^extend:\\/\\//, "") }} }});
+        for (let i = 0; i < nRefs; i++) parts.push({{ type: "image_url", image_url: {{ url: "data:image/png;base64,<frame_" + (i+1) + ">" }} }});
+        payload = {{
+          model: m,
+          messages: [{{ role: "user", content: parts.length > 1 ? parts : prompt }}],
+          stream: true,
+          generationConfig: {{ videoConfig: {{ durationSeconds: dur, aspectRatio: aspectEl.value, mode: md }} }}
+        }};
+      }}
+      errEl.style.display = err ? "block" : "none";
+      errEl.textContent = err;
+      outEl.textContent = JSON.stringify(payload, null, 2);
+    }}
+
+    kindEl.addEventListener("change", syncModels);
+    modelEl.addEventListener("change", syncModeAndParams);
+    modeEl.addEventListener("change", () => {{ syncVideoDeps(); renderPayload(); }});
+    aspectEl.addEventListener("change", renderPayload);
+    sizeEl.addEventListener("change", renderPayload);
+    durEl.addEventListener("change", renderPayload);
+    promptEl.addEventListener("input", renderPayload);
+    refsEl.addEventListener("input", renderPayload);
+    extEl.addEventListener("input", renderPayload);
+    syncModels();
+  }})();
+  </script>
 </body>
 </html>
 """

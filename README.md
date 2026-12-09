@@ -276,6 +276,26 @@ ln -sfn "$(pwd)/ainovel-skill/skills/story-character-design" ~/.agents/skills/st
 - **Viết truyện Tiếng Anh:**
   > *"Use the `ainovel` skill to initialize a 50-chapter English dark fantasy novel in `./ash-and-tide`, plan Arc 1, draft Chapter 1, and adapt it into a 9:16 motion comic."*
 
+### Cấu hình Flow2API Adapter (tùy chọn gen lô ảnh & video Veo / Omni)
+
+Sao chép [`.env.example`](./.env.example) hoặc đặt biến môi trường phía server (không bao giờ lưu key trong trình duyệt hay repo):
+
+```bash
+export FLOW2API_BASE_URL='http://localhost:8000'        # ROOT gồm prefix proxy (nếu có), không gồm /v1
+export FLOW2API_API_KEY='REPLACE_WITH_SERVER_API_KEY'   # Key thực chỉ đặt ở server / ~/.config/flow2api/env
+export FLOW2API_MAX_PARALLEL_IMAGE=4                    # Giới hạn đồng thời ảnh phía client (tối đa 20)
+export FLOW2API_MAX_PARALLEL_VIDEO=2                    # Giới hạn đồng thời video phía client (tối đa 20)
+
+# Kiểm tra cấu hình & khám phá model chỉ đọc (GET /v1/models, /v1/models/aliases, /v1beta/models):
+python3 ~/.agents/skills/motion-comic-film/scripts/flow2api_client.py check
+
+# Sinh batch jobs.jsonl chuẩn 3 tầng (tự kiểm tra hợp đồng model/tỉ lệ/thời lượng/số ảnh ref):
+python3 ~/.agents/skills/motion-comic-film/scripts/make_jobs.py ./my-series/03_episodes/ep_001
+
+# Chạy bộ test mock (0 tạo nội dung tính phí):
+python3 -m unittest discover -s tests -v
+```
+
 ### CLI của Deterministic Engine
 
 <details>
