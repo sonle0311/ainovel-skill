@@ -52,39 +52,48 @@ THUMB_STYLE_9X16 = (
 
 def prep_transparent_logo(src_path: Path, dst_png: Path, size: int = 512) -> Path:
     """Convert a generated dark/black-background emblem into a clean transparent PNG watermark."""
-    from PIL import Image, ImageFilter
-
-    im = Image.open(src_path).convert("RGBA")
-    w, h = im.size
-    side = min(w, h)
-    # Center square crop
-    left = (w - side) // 2
-    top = (h - side) // 2
-    im = im.crop((left, top, left + side, top + side)).resize((size, size), Image.Resampling.LANCZOS)
-
-    px = im.load()
-    # Soft luminance/color-distance keying for pure black / near-black background
-    for y in range(size):
-        for x in range(size):
-            r, g, b, _ = px[x, y]
-            lum = max(r, g, b)
-            sat = max(r, g, b) - min(r, g, b)
-            score = lum + sat * 0.5
-            if score <= 24:
-                a = 0
-            elif score < 62:
-                a = int((score - 24) / (62 - 24) * 255)
-            else:
-                a = 255
-            px[x, y] = (r, g, b, a)
-
-    # Smooth alpha edge gently to prevent dark halo aliasing
-    r_ch, g_ch, b_ch, a_ch = im.split()
-    a_ch = a_ch.filter(ImageFilter.GaussianBlur(0.6))
-    im = Image.merge("RGBA", (r_ch, g_ch, b_ch, a_ch))
     dst_png.parent.mkdir(parents=True, exist_ok=True)
-    im.save(dst_png, format="PNG")
-    return dst_png
+    try:
+        from PIL import Image, ImageFilter
+
+        im = Image.open(src_path).convert("RGBA")
+        w, h = im.size
+        side = min(w, h)
+        left = (w - side) // 2
+        top = (h - side) // 2
+        im = im.crop((left, top, left + side, top + side)).resize((size, size), Image.Resampling.LANCZOS)
+
+        px = im.load()
+        for y in range(size):
+            for x in range(size):
+                r, g, b, _ = px[x, y]
+                lum = max(r, g, b)
+                sat = max(r, g, b) - min(r, g, b)
+                score = lum + sat * 0.5
+                if score <= 24:
+                    a = 0
+                elif score < 62:
+                    a = int((score - 24) / (62 - 24) * 255)
+                else:
+                    a = 255
+                px[x, y] = (r, g, b, a)
+
+        r_ch, g_ch, b_ch, a_ch = im.split()
+        a_ch = a_ch.filter(ImageFilter.GaussianBlur(0.6))
+        im = Image.merge("RGBA", (r_ch, g_ch, b_ch, a_ch))
+        im.save(dst_png, format="PNG")
+        return dst_png
+    except ImportError:
+        # Zero-dependency ffmpeg fallback: center-square crop -> scale -> colorkey pure black
+        vf = (
+            f"crop=min(iw\\,ih):min(iw\\,ih),scale={size}:{size}:flags=lanczos,"
+            "format=rgba,colorkey=0x000000:0.14:0.10"
+        )
+        subprocess.run(
+            ["ffmpeg", "-loglevel", "error", "-y", "-i", str(src_path), "-vf", vf, "-frames:v", "1", str(dst_png)],
+            check=True,
+        )
+        return dst_png
 
 
 def load_brand(E: EpisodePaths) -> Dict[str, Any]:
