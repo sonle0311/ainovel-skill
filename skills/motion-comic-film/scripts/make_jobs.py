@@ -40,6 +40,7 @@ def resolve_ref_path(E: EpisodePaths, ref: str) -> str:
         E.cast_dir / ref,
         E.refs_dir / ref,
         E.locations_dir / ref,
+        E.props_dir / ref,
         E.img_dir / ref,
     ]
     for c in candidates:

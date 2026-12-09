@@ -246,11 +246,13 @@ def main() -> None:
     cast_dir = series_root / "02_cast"
     refs_dir = cast_dir / "refs"
     locations_dir = cast_dir / "locations"
+    props_dir = cast_dir / "props"
     film_dir = Path(args.out).expanduser().resolve() if args.out else (series_root / "03_episodes" / ep_id)
 
     for d in (
         refs_dir,
         locations_dir,
+        props_dir,
         film_dir / "script",
         film_dir / "media" / "img",
         film_dir / "media" / "voice",

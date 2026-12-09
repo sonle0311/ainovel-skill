@@ -85,6 +85,7 @@ def main() -> None:
 
     refs_rel = os.path.relpath(E.refs_dir, P).replace("\\", "/")
     locs_rel = os.path.relpath(E.locations_dir, P).replace("\\", "/")
+    props_rel = os.path.relpath(E.props_dir, P).replace("\\", "/")
     img_rel = os.path.relpath(E.img_dir, P).replace("\\", "/")
 
     # Map lines by id & index
@@ -151,6 +152,21 @@ def main() -> None:
           <div class="meta">
             <h3>{html.escape(loc_title)}</h3>
             <div class="tags"><span class="tag fx">16:9 · 4-Angle Sheet</span></div>
+          </div>
+        </div>""")
+
+    # Build Hero Prop Concept Sheet Cards HTML (02_cast/props/*.jpg|.png)
+    prop_cards: List[str] = []
+    if E.props_dir.exists():
+        for pf in sorted(E.props_dir.glob("*")):
+            if pf.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp"):
+                prop_title = pf.stem.replace("_", " ").title()
+                prop_cards.append(f"""
+        <div class="card">
+          <div class="thumb aspect-16-9"><img src="{html.escape(props_rel)}/{html.escape(pf.name)}" alt="{html.escape(prop_title)}" /><span class="badge ok">PROP REF</span></div>
+          <div class="meta">
+            <h3>{html.escape(prop_title)}</h3>
+            <div class="tags"><span class="tag sfx">16:9 · Hero Prop Sheet</span></div>
           </div>
         </div>""")
 
@@ -302,6 +318,7 @@ def main() -> None:
     <div class="stats">
       <div class="stat"><b>{ready_refs}/{len(novel_chars)}</b>Cast Refs</div>
       <div class="stat"><b>{len(loc_cards)}</b>Location Sheets</div>
+      <div class="stat"><b>{len(prop_cards)}</b>Prop Sheets</div>
       <div class="stat"><b>{ready_shots}/{len(shots)} ({len(unique_imgs)} ảnh riêng)</b>Storyboard</div>
       <div class="stat"><b>{dur_sec:.1f}s (~{sec_per_img}s/ảnh)</b>Thời lượng</div>
       <div class="stat"><b>{len(lines)} câu · {len(sfx_prompts)} SFX</b>Âm thanh</div>
@@ -319,6 +336,8 @@ def main() -> None:
   </section>
 
   {f'<section><h2>2b. Bối Cảnh Chuẩn (16:9 Multi-Angle Location Sheets)</h2><div class="grid">{"".join(loc_cards)}</div></section>' if loc_cards else ''}
+
+  {f'<section><h2>2c. Đạo Cụ Chủ Chốt (16:9 Hero Prop Sheets)</h2><div class="grid">{"".join(prop_cards)}</div></section>' if prop_cards else ''}
 
   {xh_section}
 

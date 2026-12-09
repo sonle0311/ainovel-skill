@@ -929,9 +929,176 @@ class Flow2APIClient:
             data.setdefault("upstream_caveat", "DELETE /v1/jobs/{id} ngừng chờ và giải phóng slot nhưng không thu hồi được việc Flow đã nhận.")
         return data
 
+    def download_media_to_file(self, url_or_data: str, dest: Path) -> Path:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if url_or_data.lower().startswith("data:"):
+            header, b64 = url_or_data.split(",", 1)
+            dest.write_bytes(base64.b64decode(b64))
+            return dest
+        resolved = urllib.parse.urljoin(self.config.base_url.rstrip("/") + "/", url_or_data)
+        req = urllib.request.Request(
+            resolved,
+            headers={"User-Agent": "ainovel-flow2api/1.0", "Accept": "*/*"},
+            method="GET",
+        )
+        # Send Bearer auth if downloading from the Flow2API gateway's own cache origin
+        if urllib.parse.urlparse(resolved).netloc == urllib.parse.urlparse(self.config.base_url).netloc:
+            req.add_header("Authorization", f"Bearer {self.config.api_key}")
+        resp = self._opener(req, 120.0)
+        dest.write_bytes(resp.read())
+        return dest
+
+
+def _extract_job_media_url(job: Dict[str, Any], service_root: str) -> Tuple[str, Optional[str]]:
+    out_url = job.get("output_url")
+    if isinstance(out_url, str) and out_url.strip():
+        return urllib.parse.urljoin(service_root.rstrip("/") + "/", out_url.strip()), job.get("media_id")
+    res = job.get("result")
+    content = ""
+    if isinstance(res, str):
+        content = res
+    elif isinstance(res, dict):
+        if isinstance(res.get("output_url"), str):
+            return urllib.parse.urljoin(service_root.rstrip("/") + "/", res["output_url"].strip()), res.get("media_id")
+        content = (((res.get("choices") or [{}])[0]).get("message") or {}).get("content") or res.get("content") or ""
+    if content:
+        # Allow any HTTPS CDN URL returned by the gateway job result
+        img_m = re.search(r"!\[[^\]]*\]\(([^\r\n)]+)\)", content)
+        vid_m = re.search(r"<video\b([^>]*)>", content, flags=re.I)
+        if vid_m:
+            attrs = vid_m.group(1)
+            src_m = re.search(r"\bsrc\s*=\s*(['\"])(.*?)\1", attrs, flags=re.I)
+            id_m = re.search(r"\bdata-media-id\s*=\s*(['\"])(.*?)\1", attrs, flags=re.I)
+            if src_m:
+                return urllib.parse.urljoin(service_root.rstrip("/") + "/", src_m.group(2).strip()), (id_m.group(2).strip() if id_m else None)
+        if img_m:
+            return urllib.parse.urljoin(service_root.rstrip("/") + "/", img_m.group(1).strip()), None
+    raise Flow2APIError(f"Job hoàn tất nhưng không tìm thấy URL media: {json.dumps(job, ensure_ascii=False)[:300]}")
+
+
+def run_batch_file(
+    jobs_path: Path,
+    *,
+    parallel: int = 4,
+    dry_run: bool = False,
+    force: bool = False,
+    quota_log: Optional[Path] = None,
+    run_tag: str = "r1",
+) -> Dict[str, Any]:
+    import hashlib
+    cfg = Flow2APIConfig.from_env()
+    cfg.max_parallel_image = max(1, min(20, parallel))
+    issues = cfg.validate(require_key=not dry_run)
+    if issues:
+        raise Flow2APIValidationError("; ".join(issues))
+
+    raw_lines = [ln.strip() for ln in jobs_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    items = [json.loads(ln) for ln in raw_lines]
+    to_run: List[Tuple[int, Dict[str, Any], Path]] = []
+    skipped = 0
+    for idx, item in enumerate(items, start=1):
+        out_dir = Path(item["out"])
+        name = item["name"]
+        ext = ".mp4" if item.get("kind") == "video" else ".jpg"
+        existing = [out_dir / f"{name}{e}" for e in (".jpg", ".png", ".webp", ".mp4") if (out_dir / f"{name}{e}").exists()]
+        if existing and not force:
+            skipped += 1
+            continue
+        # Validate payload upfront
+        validate_and_build_payload(
+            model=item["model"],
+            prompt=item["prompt"],
+            aspect_ratio=item.get("aspect"),
+            image_size=item.get("size") if item.get("kind", "image") == "image" else None,
+            mode=item.get("mode") if item.get("kind") == "video" else None,
+            duration_seconds=item.get("duration") if item.get("kind") == "video" else None,
+            refs=item.get("ref") or (),
+            source_media_id=item.get("source_media_id"),
+            stream=False,
+        )
+        to_run.append((idx, item, out_dir / f"{name}{ext}"))
+
+    if dry_run:
+        summary = {"ok": True, "dry_run": True, "total": len(items), "skipped": skipped, "to_run": len(to_run)}
+        print(json.dumps(summary, indent=2, ensure_ascii=False))
+        return summary
+
+    client = Flow2APIClient(cfg)
+    stop_event = threading.Event()
+    results_path = jobs_path.with_suffix(jobs_path.suffix + ".results.jsonl")
+    log_lock = threading.Lock()
+    stats = {"succeeded": 0, "failed": 0, "skipped": skipped, "stopped_early": False}
+
+    def record_quota() -> None:
+        if not quota_log or not quota_log.exists():
+            return
+        with log_lock:
+            d = json.loads(quota_log.read_text(encoding="utf-8"))
+            d["flow2api_images_succeeded"] = d.get("flow2api_images_succeeded", 0) + 1
+            quota_log.write_text(json.dumps(d, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    def worker(entry: Tuple[int, Dict[str, Any], Path]) -> None:
+        idx, item, dest = entry
+        name = item["name"]
+        if stop_event.is_set():
+            return
+        payload = validate_and_build_payload(
+            model=item["model"],
+            prompt=item["prompt"],
+            aspect_ratio=item.get("aspect"),
+            image_size=item.get("size") if item.get("kind", "image") == "image" else None,
+            mode=item.get("mode") if item.get("kind") == "video" else None,
+            duration_seconds=item.get("duration") if item.get("kind") == "video" else None,
+            refs=item.get("ref") or (),
+            source_media_id=item.get("source_media_id"),
+            stream=False,
+        )
+        digest = hashlib.sha256(f"{run_tag}|{name}|{item['model']}|{item['prompt']}".encode("utf-8")).hexdigest()[:16]
+        idem_key = re.sub(r"[^A-Za-z0-9._:-]", "_", f"ainovel-{name}-{digest}")[:120]
+        t0 = time.monotonic()
+        try:
+            submitted = client.submit_job(payload, idempotency_key=idem_key)
+            job_id = submitted.get("id") or submitted.get("job_id")
+            if not job_id:
+                raise Flow2APIError(f"POST /v1/jobs không trả về job id: {submitted}")
+            final_job = client.poll_job(job_id)
+            if (final_job.get("status") or "").lower() != "succeeded":
+                raise Flow2APIError(f"Job {job_id} kết thúc với trạng thái {final_job.get('status')}: {final_job.get('error')}")
+            media_url, media_id = _extract_job_media_url(final_job, cfg.base_url)
+            client.download_media_to_file(media_url, dest)
+            elapsed = round(time.monotonic() - t0, 1)
+            with log_lock:
+                stats["succeeded"] += 1
+                with results_path.open("a", encoding="utf-8") as fh:
+                    fh.write(json.dumps({"name": name, "status": "ok", "file": str(dest), "job_id": job_id, "media_id": media_id, "sec": elapsed}, ensure_ascii=False) + "\n")
+                print(f"[OK {stats['succeeded']}/{len(to_run)}] {name} -> {dest.name} ({elapsed}s)", flush=True)
+            record_quota()
+        except Flow2APIError as e:
+            with log_lock:
+                stats["failed"] += 1
+                with results_path.open("a", encoding="utf-8") as fh:
+                    fh.write(json.dumps({"name": name, "status": "error", "error": str(e), "code": e.code, "status_code": e.status_code}, ensure_ascii=False) + "\n")
+                print(f"[ERR] {name}: {e}", flush=True)
+                if e.code in ("credit_budget_exceeded", "model_not_allowed") or e.status_code in (401, 403):
+                    stats["stopped_early"] = True
+                    stop_event.set()
+        except Exception as e:
+            with log_lock:
+                stats["failed"] += 1
+                with results_path.open("a", encoding="utf-8") as fh:
+                    fh.write(json.dumps({"name": name, "status": "error", "error": str(e)}, ensure_ascii=False) + "\n")
+                print(f"[ERR] {name}: {e}", flush=True)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(9, parallel))) as pool:
+        list(pool.map(worker, to_run))
+
+    summary = {"ok": stats["failed"] == 0, **stats, "total_queued": len(to_run)}
+    print(json.dumps(summary, indent=2, ensure_ascii=False), flush=True)
+    return summary
+
 
 # ---------------------------------------------------------------------------
-# CLI Entrypoint (Read-only check & dry-run validation)
+# CLI Entrypoint (Read-only check, registry & batch runner)
 # ---------------------------------------------------------------------------
 
 def main() -> None:
@@ -939,10 +1106,28 @@ def main() -> None:
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("check", help="Validate server config & run read-only GET model discovery")
     sub.add_parser("registry", help="Print registered short model families and valid combinations")
+    bp = sub.add_parser("batch", help="Run validated jobs.jsonl in parallel via /v1/jobs")
+    bp.add_argument("jobs_file", help="Path to jobs.jsonl")
+    bp.add_argument("--parallel", type=int, default=4, help="Concurrent workers (default 4, max 9)")
+    bp.add_argument("--dry-run", action="store_true", help="Validate jobs without sending network requests")
+    bp.add_argument("--force", action="store_true", help="Regenerate even if output file already exists")
+    bp.add_argument("--quota-log", default=None, help="Optional image_quota_log.json to increment")
+    bp.add_argument("--run-tag", default="r1", help="Optional idempotency salt when retrying previously failed jobs")
     args = ap.parse_args()
 
     if args.cmd == "registry":
         print(json.dumps({"image": IMAGE_MODELS, "video": VIDEO_MODELS, "retired": RETIRED_MODELS}, indent=2, ensure_ascii=False))
+        return
+
+    if args.cmd == "batch":
+        run_batch_file(
+            Path(args.jobs_file),
+            parallel=args.parallel,
+            dry_run=args.dry_run,
+            force=args.force,
+            quota_log=Path(args.quota_log) if args.quota_log else None,
+            run_tag=args.run_tag,
+        )
         return
 
     cfg = Flow2APIConfig.from_env()

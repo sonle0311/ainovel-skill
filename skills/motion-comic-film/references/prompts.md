@@ -63,9 +63,17 @@ Build one location sheet for every recurring setting (sect plaza, abyss cave, ap
 > **Format:** Location concept design sheet, 16:9 landscape, multi-angle layout. At least 4 panels showing the same location from different camera angles or directions: wide establishing shot, reverse angle, overhead/bird-eye view, and low-angle or detail close-up. Panels may vary lighting or time of day if needed by the story. Focus entirely on full location views, with no written descriptions, detail labels, or floor plans.
 > **Rules:** No characters or people — environment only. The location must look consistent and recognizable across all panels, with the same buildings, props, and layout. Do not include any text, letters, numbers, annotations, captions, dimension lines, arrows, labels, legends, zoning notes, or watermarks.
 
-### 4. Dual-Ref Locking & Consistency QA Gate (Scene Generation)
+### 4. Hero Prop Design Sheet (`02_cast/props/<prop_slug>.jpg`)
 
-- **Pass ONLY the active references for each shot:** the matching **Character Stage Sheet(s)** for people in the frame + the matching **Location Sheet** (`02_cast/locations/<loc>.jpg`). Extra unused references leak into the picture.
-- **Hard Rule:** NEVER silently drop references and fall back to pure text-to-image for a shot with named characters or recurring locations. If a backend rejects a reference path, fix the path/format or switch backend (`flow2api --ref` / `dreamina`) rather than generating an unanchored face.
-- **Visual QA Gate:** Before copying any generated still into `media/img/`, inspect it side-by-side against `02_cast/refs/<slug>*.jpg` and `02_cast/locations/<loc>.jpg`. Reject and regenerate if facial identity, hair, stage outfit, signature props, or architecture drift.
-- A character seen only as an object (a portrait on an altar, a photo on an ID card) gets its own reference of that object.
+Build one prop concept sheet for every recurring story-critical weapon, artifact, token, or heirloom (e.g., *Thanh Liên Kiếm Cốt*, *Táng Huyết Kiếm*, *Trâm Ngọc Sen Trắng*, *Huyết Khế Phù*, *Mặt Nạ Sắt Đen*) before generating shots featuring it:
+
+> **Format:** Production hero prop concept design sheet, 16:9 landscape, clean multi-angle layout on a pure white background. Show 4 evenly spaced views of the exact same object: (1) Large hero front view, (2) Side/profile view, (3) Back/reverse view, and (4) High-detail close-up of carvings, material texture, cracks, or glowing runes (or intact vs. broken state if the story splits the prop).
+> **Lighting:** Neutral soft studio lighting with consistent illumination across all views, accurately showing material shaders (jade translucency, rusted iron, glowing crystal, silk tassel).
+> **Rules:** NO hands, NO characters, NO people — isolated object ONLY on pure white background. Maintain identical proportions, colors, carvings, and weathering across every view. Do NOT include any text, letters, numbers, labels, dimension lines, arrows, or watermarks.
+
+### 5. Tri-Ref Locking & Consistency QA Gate (Scene Generation)
+
+- **Pass ONLY the active references for each shot:** the matching **Character Stage Sheet(s)** (`refs/`) + the matching **Location Sheet** (`locations/`) + any featured **Hero Prop Sheet(s)** (`props/`). Extra unused references leak into the picture.
+- **Hard Rule:** NEVER silently drop references and fall back to pure text-to-image for a shot with named characters, recurring locations, or hero props. If a backend rejects a reference path, fix the path/format or switch backend (`flow2api --ref` / `dreamina`) rather than generating an unanchored face or morphing artifact.
+- **Visual QA Gate:** Before copying any generated still into `media/img/`, inspect it side-by-side against `02_cast/refs/`, `02_cast/locations/`, and `02_cast/props/`. Reject and regenerate if facial identity, stage outfit, hero prop shape, or architecture drifts.
+- A character seen only as an object (a portrait on an altar, a photo on an ID card) gets its own reference in `02_cast/props/`.
