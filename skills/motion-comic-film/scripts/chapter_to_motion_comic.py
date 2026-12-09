@@ -217,7 +217,7 @@ def main() -> None:
     parser.add_argument("--out", default=None, help="Output film project directory (default: <novel_dir>/motion_comics/ch_NNN)")
     parser.add_argument("--aspect", default="9:16", choices=["9:16", "16:9"], help="Video aspect ratio")
     parser.add_argument("--mode", default="full", choices=["full", "standard", "shorts"], help="Adaptation length: full (default, 100%% of written chapter, 0 LLM rewrite), standard (~5-8 min), shorts (~1-1.5 min)")
-    parser.add_argument("--lines-per-shot", type=int, default=2, help="Initial lines grouped per storyboard shot (default 2 for 5-8s pacing)")
+    parser.add_argument("--lines-per-shot", type=int, default=1, help="Initial lines grouped per storyboard shot (default 1 for 5-6s snappy pacing)")
     parser.add_argument("--force", action="store_true", help="Overwrite existing lines.json / prompts.json")
     args = parser.parse_args()
 
