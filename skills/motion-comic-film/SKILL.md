@@ -29,19 +29,22 @@ python3 <skill-dir>/scripts/chapter_to_motion_comic.py <series_dir> --chapter <N
 
 This creates the clean **3-Tier Studio Layout**:
 - `<series_dir>/01_novel/` — Novel source (`chapters/`, `characters.json`, `world.json`, `outline.json`, `reviews/`)
-- `<series_dir>/02_cast/` — **Series-wide shared Cast Bible** (`CHARACTER-DOSSIER.md`, `voices.json`, `refs/<slug>.jpg` reused across all episodes!)
+- `<series_dir>/02_cast/` — **Series-wide shared Cast & Location Bible** (`CHARACTER-DOSSIER.md`, `voices.json`, `refs/<slug>.jpg` + `refs/<slug>__stageNN_<label>.jpg` 5-panel character sheets, and `locations/<loc>.jpg` 16:9 4-angle location sheets reused across all episodes!)
 - `<series_dir>/03_episodes/ep_NNN/` — Clean episode workspace:
   - `STUDIO_BOARD.html` (1-click visual dashboard) & `film.mp4` (single active deliverable)
   - `script/` (`project.json`, `lines.json`, `shots.json`, `prompts.json`, `sfx_prompts.json`)
   - `media/` (`img/`, `clips/`, `voice/`, `sfx/`)
   - `.build/` (hidden machine artifacts: `index.html`, `timing.json`, `cues.json`, `sfx.json`, `hi/`, `hyperframes/`, `out/`)
 
-## Generating Images & Video Clips with Antigravity
+## Generating Images & Video Clips with Antigravity (Ref-Locked Consistency)
 
-- **Cast References (`refs/<slug>.png`)**: Invoke the `image-generator` subagent with the character's visual signature from `CHARACTER-DOSSIER.md` on a clean plain background. After the user approves the first lead, pass that approved image as a style reference for every remaining cast member.
-- **Scene Stills (`img/s01.png`...)**: For each shot in `prompts.json`, invoke `image-generator` with the shot's `style + scene` brief and pass the present characters' `refs/*.png` images so faces, hair, and outfits stay consistent.
-- **Pose Variants (`img/s02b.png`...)**: Invoke `image-generator` in edit mode on `img/s02.png` with the `edit + change` instruction so composition stays locked while only the pose/expression shifts.
-- **Hero Video Clips (`clips/sNN.mp4`, optional)**: For 1–3 climax or atmospheric shots marked `"motion_type": "i2v"`, use `flow2api` (Veo 3.1 / Omni / Muse) or `dreamina-canvas-cli` image-to-video from the approved still, then splice into the final edit with `ffmpeg`.
+- **5-Panel Character Design Sheets (`02_cast/refs/<slug>.jpg`)**: Follow the exact **5-panel pure-white-background turnaround spec** in `references/prompts.md` (left 35% chest-up front portrait, second 35% chest-up 3/4 portrait, remaining 3 equal panels full-body front/3/4/back in relaxed A-pose, neutral studio lighting, uncropped head-to-toe).
+- **Character Stage Variants (`02_cast/refs/<slug>__stageNN_<label>.jpg`)**: Whenever a character changes outfit, injuries, mask, or era across arcs, generate a new 5-panel sheet **passing `<slug>.jpg` as reference** so facial identity and proportions stay 100% locked while only attire/weathering/props change.
+- **4-Panel 16:9 Location Concept Sheets (`02_cast/locations/<loc>.jpg`)**: Generate a people-free, text-free 16:9 multi-angle concept sheet (wide establishing, reverse angle, bird's-eye, low-angle/detail) for every recurring setting.
+- **Dual-Ref Locked Scene Stills (`media/img/s01.jpg`...)**: For EVERY shot in `prompts.json`, pass BOTH the active **Character Stage Sheet(s)** and the matching **Location Sheet** (`ImagePaths` in `image-generator` or `--ref` in `flow2api`). **NEVER silently drop references to pure text-to-image** for shots with named characters or recurring locations.
+- **Visual Consistency QA Gate**: Inspect each generated still side-by-side with `02_cast/refs/` & `02_cast/locations/`; reject and regenerate if face, hair, stage outfit, or architecture drifts.
+- **Pose Variants (`media/img/s02b.jpg`...)**: Invoke `image-generator` in edit mode on `s02.jpg` with the `edit + change` instruction so composition stays locked while only the pose/expression shifts.
+- **Hero Video Clips (`media/clips/sNN.mp4`, optional)**: For 1–3 climax or atmospheric shots marked `"motion_type": "i2v"`, use `flow2api` (Veo 3.1 / Omni / Muse) or `dreamina-canvas-cli` image-to-video from the approved still.
 
 ## When to stop and ask
 

@@ -160,6 +160,7 @@ flowchart LR
 | **3-Tier Context + 4D History** | Nén ngữ cảnh 3 tầng + tự gợi ý chương cũ theo *Phục bút · Nhân vật · Trạng thái · Quan hệ* | Không quên chi tiết hay phục bút từ hàng chục chương trước |
 | **7D Evidence-Based Review** | Mọi nhận xét của Editor **bắt buộc trích dẫn nguyên văn** từ chương truyện | Loại bỏ nhận xét mơ hồ, đảm bảo chất lượng văn học thật sự |
 | **Novel → Motion Comic Bridge** | `chapter_to_motion_comic.py` tự động chuyển chương truyện + nhân vật + xưng hô thành dự án dựng phim | Viết xong chương nào là có thể sản xuất ngay video dọc `9:16` / ngang `16:9` |
+| **5-Panel Cast + Stage & Location Sheets** | `02_cast/refs/` (5-panel turnaround nền trắng + **Stage Variants** theo từng hồi) & `02_cast/locations/` (16:9 4 góc máy) | Khóa chặt khuôn mặt, tỷ lệ, trang phục qua từng giai đoạn & kiến trúc bối cảnh — không lệch nhân vật |
 | **Antigravity Native Gen Media** | Mặc định gọi `image-generator` của Antigravity (0 cần server ngoài); hỗ trợ thêm `flow2api` (`omni-1.2-flash` / Veo 3.1 / Muse) & `dreamina-canvas-cli` | Dễ chạy ngay lập tức, vẫn mở rộng được batch lớn & clip image-to-video có âm thanh đồng bộ |
 | **Multi-Speaker Local TTS (V2)** | `tts_generate.py` hỗ trợ **VieNeu-TTS** (48kHz Tiếng Việt), **Qwen3-TTS MLX** (Voice Design trên Mac), `edge-tts` và fallback offline | Đọc đa giọng nhân vật hoàn toàn local, không phụ thuộc API đắt đỏ |
 | **Local SFX & HyperFrames (V2)** | `sfx_generate.py` (**Stable Audio 3.0 Small SFX** / **MMAudio** / `procedural`) + `build_hyperframes.py` (HTML/CSS/GSAP + trộn ảnh & clip `.mp4`) | Thêm SFX kịch tính, camera shake, flash sét, tàn lửa & preview studio bằng `npx hyperframes preview` |
@@ -206,9 +207,10 @@ Mỗi bộ truyện + phim motion comic được tổ chức gọn gàng thành 
 <ten-bo-truyen>/
 ├── 01_novel/                     # Toàn bộ dữ liệu tiểu thuyết (chapters/, world.json, characters.json, outline.json, reviews/, meta/)
 ├── 02_cast/                      # DÙNG CHUNG CẢ BỘ (tập 1 → tập 60)
-│   ├── CHARACTER-DOSSIER.md      # Hồ sơ tạo hình & bảng xưng hô tiếng Việt
+│   ├── CHARACTER-DOSSIER.md      # Hồ sơ tạo hình, các giai đoạn biến đổi & bảng xưng hô tiếng Việt
 │   ├── voices.json               # Bảng giọng đọc (mặc định ưu tiên VieNeu-TTS 'Ngọc Huyền')
-│   └── refs/                     # Ảnh tham chiếu nhân vật (tham_tich.jpg, to_van_ngung.jpg...)
+│   ├── refs/                     # 5-Panel Character Sheet nền trắng (<slug>.jpg + <slug>__stageNN_*.jpg)
+│   └── locations/                # 4-Panel 16:9 Location Concept Sheet không người (<loc>.jpg)
 ├── 03_episodes/
 │   └── ep_001/
 │       ├── STUDIO_BOARD.html     # Mở 1 file xem Video + Bảng Nhân Vật + Storyboard 12+ cảnh

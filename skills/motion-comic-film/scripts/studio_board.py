@@ -84,6 +84,7 @@ def main() -> None:
                 novel_chars.append({"name": rf.stem.replace("_", " ").title(), "role": "cast"})
 
     refs_rel = os.path.relpath(E.refs_dir, P).replace("\\", "/")
+    locs_rel = os.path.relpath(E.locations_dir, P).replace("\\", "/")
     img_rel = os.path.relpath(E.img_dir, P).replace("\\", "/")
 
     # Map lines by id & index
@@ -121,6 +122,35 @@ def main() -> None:
             <h3>{html.escape(name)}</h3>
             <div class="tags"><span class="tag">{html.escape(role)}</span><span class="tag voice">🎙 {html.escape(str(voice_label))}</span></div>
             <p class="desc">{html.escape(desire[:160])}</p>
+          </div>
+        </div>""")
+
+        # Also show any Stage Variant sheets (<slug>__stage*.jpg|.png)
+        if E.refs_dir.exists():
+            for vf in sorted(E.refs_dir.glob(f"{slug}__stage*")):
+                if vf.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp"):
+                    stage_label = vf.stem.split("__", 1)[1].replace("_", " ").title()
+                    cast_cards.append(f"""
+        <div class="card">
+          <div class="thumb aspect-16-9"><img src="{html.escape(refs_rel)}/{html.escape(vf.name)}" alt="{html.escape(name)} — {html.escape(stage_label)}" /><span class="badge ok">STAGE REF</span></div>
+          <div class="meta">
+            <h3>{html.escape(name)} · {html.escape(stage_label)}</h3>
+            <div class="tags"><span class="tag fx">Stage Variant</span><span class="tag">5-Panel Sheet</span></div>
+          </div>
+        </div>""")
+
+    # Build Location Concept Sheet Cards HTML (02_cast/locations/*.jpg|.png)
+    loc_cards: List[str] = []
+    if E.locations_dir.exists():
+        for lf in sorted(E.locations_dir.glob("*")):
+            if lf.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp"):
+                loc_title = lf.stem.replace("_", " ").title()
+                loc_cards.append(f"""
+        <div class="card">
+          <div class="thumb aspect-16-9"><img src="{html.escape(locs_rel)}/{html.escape(lf.name)}" alt="{html.escape(loc_title)}" /><span class="badge ok">LOCATION REF</span></div>
+          <div class="meta">
+            <h3>{html.escape(loc_title)}</h3>
+            <div class="tags"><span class="tag fx">16:9 · 4-Angle Sheet</span></div>
           </div>
         </div>""")
 
@@ -228,6 +258,7 @@ def main() -> None:
     .card {{ background:var(--card); border:1px solid var(--border); border-radius:12px; overflow:hidden; display:flex; flex-direction:column; }}
     .thumb {{ position:relative; background:#090b10; aspect-ratio:3/4; display:flex; align-items:center; justify-content:center; overflow:hidden; }}
     .thumb.aspect-9-16 {{ aspect-ratio:9/16; }}
+    .thumb.aspect-16-9 {{ aspect-ratio:16/9; }}
     .thumb img {{ width:100%; height:100%; object-fit:cover; }}
     .missing {{ text-align:center; color:var(--muted); font-size:12px; padding:16px; }}
     .badge {{ position:absolute; top:8px; right:8px; font-size:10px; font-weight:700; padding:3px 7px; border-radius:6px; letter-spacing:.4px; }}
@@ -261,6 +292,7 @@ def main() -> None:
     </div>
     <div class="stats">
       <div class="stat"><b>{ready_refs}/{len(novel_chars)}</b>Cast Refs</div>
+      <div class="stat"><b>{len(loc_cards)}</b>Location Sheets</div>
       <div class="stat"><b>{ready_shots}/{len(shots)} ({len(unique_imgs)} ảnh riêng)</b>Storyboard</div>
       <div class="stat"><b>{dur_sec:.1f}s (~{sec_per_img}s/ảnh)</b>Thời lượng</div>
       <div class="stat"><b>{len(lines)} câu · {len(sfx_prompts)} SFX</b>Âm thanh</div>
@@ -273,14 +305,16 @@ def main() -> None:
   </section>
 
   <section>
-    <h2>2. Bảng Nhân Vật (Cast Sheet & Giọng Đọc)</h2>
+    <h2>2. Bảng Nhân Vật (5-Panel Cast Sheets, Stage Variants & Giọng Đọc)</h2>
     <div class="grid">{"".join(cast_cards) or '<p class="sub">Chưa có dữ liệu nhân vật.</p>'}</div>
   </section>
+
+  {f'<section><h2>2b. Bối Cảnh Chuẩn (16:9 Multi-Angle Location Sheets)</h2><div class="grid">{"".join(loc_cards)}</div></section>' if loc_cards else ''}
 
   {xh_section}
 
   <section>
-    <h2>3. Bảng Phân Cảnh Storyboard (12 Cảnh — Khớp Thoại & SFX)</h2>
+    <h2>3. Bảng Phân Cảnh Storyboard ({len(shots)} Cảnh — Khớp Thoại & SFX)</h2>
     <div class="grid">{"".join(shot_cards)}</div>
   </section>
 </body>

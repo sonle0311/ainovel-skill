@@ -31,8 +31,41 @@ Change one thing per variant: a head turn, a mouth, an arm, a state (wound sprea
 
 Good candidates: someone speaking a quoted line (mouth and eyes), a refusal or argument (loop between two poses), knocking or pounding (fast loop), a slow change the narration describes (one long fade), the film's key reveal (fast fade timed to the word).
 
-## References
+## References — Production Reference Sheet Standard (Bắt buộc để khóa đồng nhất)
 
-- One approved full-body image per main character, plain background.
-- Pass at most the characters who are in the scene, plus nothing else. Extra references leak into the picture.
+NEVER rely on pure text-to-image for shots featuring named characters or recurring locations. Before generating scene stills, build **Studio Reference Sheets** inside `02_cast/`:
+
+### 1. Character Design Sheet (`02_cast/refs/<slug>.jpg` — Base Identity)
+
+Use this exact production layout for every main character:
+
+> **Format:** Professional character design sheet, clean five-panel layout on a pure white background.
+> - **Left panel (approximately 35% width):** A large, highly detailed chest-up FRONT portrait. This is the primary identity portrait, showing the character looking directly at the camera.
+> - **Second panel (approximately 35% width):** A highly detailed chest-up three-quarter portrait of the same character. Preserve identical facial identity.
+> - **Remaining three panels (equal width):** Three full-body turnaround views: (1) Front, (2) Three-quarter, (3) Back. All full-body characters stand in a relaxed A-pose with arms slightly away from the body for clear visibility of the outfit.
+>
+> All five panels must depict the exact same character with perfectly consistent facial identity, body proportions, colors, materials, scratches, dirt, and weathering. Every full-body figure must be shown completely from the top of the head to the bottom of the outfit without cropping. Maintain identical scale, proportions, lighting, and presentation across every panel.
+> **Lighting:** Neutral soft studio lighting with consistent illumination across all panels, optimized for character presentation rather than cinematic mood.
+> **Presentation:** Professional film character turnaround sheet, clean concept art layout, evenly spaced panels, perfectly aligned, production-ready reference sheet. No text, labels, arrows, or watermarks.
+
+### 2. Character Stage / Arc Variant Sheets (`02_cast/refs/<slug>__stageNN_<label>.jpg`)
+
+Whenever a character changes stage across the story (e.g., `stage01_inner_disciple` → `stage02_abyss_wounded` → `stage03_masked_avenger`, outfit swap, new scars, hair change, new weapon/mask):
+
+- Generate a **new 5-panel Character Design Sheet** using the exact same 5-panel pure-white-background format above.
+- **ALWAYS pass the base `<slug>.jpg` (Stage 1) as the reference image (`ImagePaths` / `--ref`)** and instruct: *"Preserve the exact facial identity, age, eye shape, jawline, and body proportions from the reference sheet; change ONLY the outfit, hair state, injuries/weathering, and props for this story stage."*
+- Scene shots in that arc MUST reference `<slug>__stageNN_<label>.jpg` instead of an outdated stage!
+
+### 3. Location Concept Design Sheet (`02_cast/locations/<loc_slug>.jpg`)
+
+Build one location sheet for every recurring setting (sect plaza, abyss cave, apothecary shop, town street, throne hall) before generating shots set there:
+
+> **Format:** Location concept design sheet, 16:9 landscape, multi-angle layout. At least 4 panels showing the same location from different camera angles or directions: wide establishing shot, reverse angle, overhead/bird-eye view, and low-angle or detail close-up. Panels may vary lighting or time of day if needed by the story. Focus entirely on full location views, with no written descriptions, detail labels, or floor plans.
+> **Rules:** No characters or people — environment only. The location must look consistent and recognizable across all panels, with the same buildings, props, and layout. Do not include any text, letters, numbers, annotations, captions, dimension lines, arrows, labels, legends, zoning notes, or watermarks.
+
+### 4. Dual-Ref Locking & Consistency QA Gate (Scene Generation)
+
+- **Pass ONLY the active references for each shot:** the matching **Character Stage Sheet(s)** for people in the frame + the matching **Location Sheet** (`02_cast/locations/<loc>.jpg`). Extra unused references leak into the picture.
+- **Hard Rule:** NEVER silently drop references and fall back to pure text-to-image for a shot with named characters or recurring locations. If a backend rejects a reference path, fix the path/format or switch backend (`flow2api --ref` / `dreamina`) rather than generating an unanchored face.
+- **Visual QA Gate:** Before copying any generated still into `media/img/`, inspect it side-by-side against `02_cast/refs/<slug>*.jpg` and `02_cast/locations/<loc>.jpg`. Reject and regenerate if facial identity, hair, stage outfit, signature props, or architecture drift.
 - A character seen only as an object (a portrait on an altar, a photo on an ID card) gets its own reference of that object.

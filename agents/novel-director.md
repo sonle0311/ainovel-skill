@@ -22,8 +22,17 @@ Resolve `<SKILLS_ROOT>` as `${CLAUDE_PLUGIN_ROOT}/skills` if `CLAUDE_PLUGIN_ROOT
    `python3 "<SKILLS_ROOT>/motion-comic-film/scripts/chapter_to_motion_comic.py" <series_dir> --chapter <N> [--aspect 9:16|16:9]`
    Creates shared `<series_dir>/02_cast/` and clean `<series_dir>/03_episodes/ep_NNN/{script,media,.build}/`.
 2. **Script Tightening**: Tighten `script/lines.json` for spoken narration cadence (Vietnamese or English) and confirm with the user before spending media generations.
-3. **Cast-First Gate (`02_cast/refs/` + `STUDIO_BOARD.html`)**: Finalize visual traits in `02_cast/CHARACTER-DOSSIER.md`, generate consistent cast references into `02_cast/refs/<slug>.jpg` via Antigravity's `image-generator` (sequentially if hitting 503) or `flow2api` batch, then immediately run `studio_board.py <ep_dir>` and present `STUDIO_BOARD.html` so the user can visually inspect and approve the cast before generating scene stills.
-4. **High-Density Storyboard (`media/img/`) & Pose Variants**: Target **1 unique drawing every 5–7 seconds** (~12–16 unique drawings per 90s episode; never repeat the same still). Refine `script/prompts.json` (lower fifth dark/calm for subtitles, exact character refs) and generate stills + pose variants. Optionally generate 2–4 hero image-to-video clips (`media/clips/`) via `flow2api` (`omni-1.2-flash` / Veo 3.1 / Muse) or `dreamina-canvas-cli`. Refresh `STUDIO_BOARD.html` so the user can inspect every shot alongside its dialogue and SFX.
+3. **Cast & Location Reference Gate (`02_cast/refs/`, `02_cast/locations/` + `STUDIO_BOARD.html`)**:
+   - Finalize visual traits & story stages in `02_cast/CHARACTER-DOSSIER.md`.
+   - Generate **5-Panel Character Design Sheets** (pure white background, neutral soft studio lighting, chest-up front + chest-up 3/4 + 3 full-body A-pose turnaround views) into `02_cast/refs/<slug>.jpg` following `references/prompts.md`.
+   - For characters whose outfit/wounds/mask evolve across story stages, generate **Stage Variant Sheets** (`02_cast/refs/<slug>__stageNN_<label>.jpg`) by **passing the base `<slug>.jpg` as reference** to lock facial identity while updating only attire/props.
+   - Generate **4-Panel 16:9 Location Concept Sheets** (people-free, text-free: wide, reverse, bird's-eye, low-angle/detail) into `02_cast/locations/<loc_slug>.jpg` for every recurring setting.
+   - Run `studio_board.py <ep_dir>` and present `STUDIO_BOARD.html` for user approval BEFORE generating scene stills.
+4. **Dual-Ref Locked High-Density Storyboard (`media/img/`) & QA Gate**:
+   - Target **1 unique drawing every 5–7 seconds** (~12–16 unique drawings per 90s episode; never repeat the same still).
+   - **Mandatory Reference Locking:** Every shot with named characters or recurring locations MUST pass the matching **Character Stage Sheet(s)** + **Location Sheet** via `ImagePaths` (Antigravity `image-generator`) or `--ref` (`flow2api`). **NEVER silently fall back to pure text-to-image** for character/location shots.
+   - **Visual Consistency QA Gate:** Compare each generated shot against `02_cast/refs/` & `02_cast/locations/` before accepting it; regenerate immediately if face, hair, stage outfit, or architecture drifts.
+   - Optionally generate 2–4 hero image-to-video clips (`media/clips/`) via `flow2api` (`omni-1.2-flash` / Veo 3.1 / Muse) or `dreamina-canvas-cli`. Refresh `STUDIO_BOARD.html`.
 5. **Voice (VieNeu-TTS Priority), SFX, Timeline, Render & Clean Delivery**:
    - Generate narration `media/voice/<id>.wav` via `tts_generate.py --provider auto` (automatically prioritizes local **VieNeu-TTS** `Ngọc Huyền` / multi-speaker presets in `02_cast/voices.json` for Vietnamese, **Qwen3-TTS MLX** for English).
    - Generate timed Foley via `sfx_generate.py --provider auto` (**Stable Audio 3.0 Small SFX** / **MMAudio** / `procedural` presets → `.build/sfx.json`).

@@ -3,7 +3,7 @@
 Shared path resolver supporting BOTH:
   - Clean 3-Tier Studio Layout:
       <series>/01_novel/
-      <series>/02_cast/          (CHARACTER-DOSSIER.md, voices.json, refs/, CAST_SHEET.html)
+      <series>/02_cast/          (CHARACTER-DOSSIER.md, voices.json, refs/, locations/)
       <series>/03_episodes/ep_NNN/
           ├── STUDIO_BOARD.html
           ├── film.mp4
@@ -36,6 +36,7 @@ class EpisodePaths:
     hyperframes_dir: Path
     cast_dir: Path
     refs_dir: Path
+    locations_dir: Path
     novel_dir: Optional[Path]
 
     @property
@@ -94,6 +95,7 @@ def resolve_episode(ep_dir: str | Path, force_tiered: bool = False) -> EpisodePa
             hyperframes_dir=P / ".build" / "hyperframes",
             cast_dir=cast_dir,
             refs_dir=cast_dir / "refs",
+            locations_dir=cast_dir / "locations",
             novel_dir=novel_dir,
         )
 
@@ -112,5 +114,6 @@ def resolve_episode(ep_dir: str | Path, force_tiered: bool = False) -> EpisodePa
         hyperframes_dir=P / "hyperframes",
         cast_dir=P,
         refs_dir=P / "refs",
+        locations_dir=P / "locations",
         novel_dir=novel_dir,
     )
