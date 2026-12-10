@@ -58,7 +58,7 @@ def write(path, content):
     d = os.path.dirname(path)
     if not os.path.isdir(d):
         os.makedirs(d)
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         f.write(content)
     return path
 

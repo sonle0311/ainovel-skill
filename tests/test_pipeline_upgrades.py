@@ -274,9 +274,9 @@ class TestMultiChapterMerger(unittest.TestCase):
                 next_episode="Tập 02 — Bóng Ma Trở Về",
                 aspect="16:9",
             )
-            p1 = json.loads((root / "03_episodes/ep_001/script/project.json").read_text())
-            p2 = json.loads((root / "03_episodes/ep_002/script/project.json").read_text())
-            p3 = json.loads((root / "03_episodes/ep_003/script/project.json").read_text())
+            p1 = json.loads((root / "03_episodes/ep_001/script/project.json").read_text(encoding="utf-8"))
+            p2 = json.loads((root / "03_episodes/ep_002/script/project.json").read_text(encoding="utf-8"))
+            p3 = json.loads((root / "03_episodes/ep_003/script/project.json").read_text(encoding="utf-8"))
 
             self.assertEqual(p1["size"], [1920, 1080])
             self.assertFalse(p1["disableIntro"])

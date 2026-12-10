@@ -13,8 +13,8 @@ The first line starts at project.json "start" (default 0.3 s) so the film opens 
 import json, pathlib, subprocess, sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from layout import resolve_episode
-E = resolve_episode(sys.argv[1]); cfg = json.loads(E.project_json.read_text()) if E.project_json.exists() else {}
-lines = json.loads(E.lines_json.read_text()); E.out_dir.mkdir(parents=True, exist_ok=True); E.build_dir.mkdir(parents=True, exist_ok=True)
+E = resolve_episode(sys.argv[1]); cfg = json.loads(E.project_json.read_text(encoding='utf-8')) if E.project_json.exists() else {}
+lines = json.loads(E.lines_json.read_text(encoding='utf-8')); E.out_dir.mkdir(parents=True, exist_ok=True); E.build_dir.mkdir(parents=True, exist_ok=True)
 def src(i):
     for e in ('.wav', '.mp3', '.m4a', '.flac'):
         if (E.voice_dir / (i + e)).exists(): return E.voice_dir / (i + e)
@@ -36,5 +36,5 @@ for g in range(0, len(lines), 30):
     subprocess.run(['ffmpeg', '-loglevel', 'error', '-y'] + sum((ins[2 * i:2 * i + 2] for i in idx), []) + ['-filter_complex', fc, '-map', '[o]', '-t', str(total), '-ar', '48000', str(out)], check=True)
 subprocess.run(['ffmpeg', '-loglevel', 'error', '-y'] + sum((['-i', str(p)] for p in parts), []) + ['-filter_complex', f'amix=inputs={len(parts)}:normalize=0', '-t', str(total), str(E.out_dir / 'voice.wav')], check=True)
 for p in parts: p.unlink()
-E.timing_json.write_text(json.dumps({'dur': total, 'lines': timing}, indent=1)); E.cues_json.write_text(json.dumps(cues, ensure_ascii=False, indent=1))
+E.timing_json.write_text(json.dumps({'dur': total, 'lines': timing}, indent=1), encoding='utf-8'); E.cues_json.write_text(json.dumps(cues, ensure_ascii=False, indent=1), encoding='utf-8')
 print(f'{len(lines)} lines, {total:.1f} s, voice {sum(v["d"] for v in timing.values()):.1f} s')

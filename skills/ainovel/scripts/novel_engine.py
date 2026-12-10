@@ -16,10 +16,12 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import math
 import os
 import re
 import sys
 import tempfile
+import unicodedata
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -84,6 +86,149 @@ def count_words(text: str, lang: str = "en") -> int:
 def normalize_project(project_dir: str) -> Path:
     p = Path(project_dir).expanduser().resolve()
     return p
+
+
+def _normalize_quote_text(text: str) -> str:
+    """Normalize Unicode (NFC), smart quotes, and whitespace for verbatim quote verification."""
+    norm = unicodedata.normalize("NFC", text)
+    norm = (
+        norm.replace("\u201c", '"')
+        .replace("\u201d", '"')
+        .replace("\u2018", "'")
+        .replace("\u2019", "'")
+    )
+    return re.sub(r"\s+", " ", norm).strip()
+
+
+REQUIRED_REVIEW_DIMS = [
+    "setting_consistency",
+    "character_behavior",
+    "pacing",
+    "narrative_coherence",
+    "foreshadowing",
+    "hooks",
+    "aesthetic_quality",
+]
+
+
+def evaluate_review_verdict(review: Dict[str, Any], novel: Dict[str, Any]) -> Dict[str, Any]:
+    """Deterministically compute review scores and PASS/REVISE verdict against review_policy."""
+    dims = review.get("dimensions")
+    if not isinstance(dims, dict):
+        raise ValueError("Review JSON missing 'dimensions' object.")
+    missing_dims = [d for d in REQUIRED_REVIEW_DIMS if d not in dims]
+    if missing_dims:
+        raise ValueError(f"Review JSON missing required dimensions: {missing_dims}")
+
+    policy = novel.get("review_policy") or {}
+    min_pass = float(policy.get("min_pass_score", 7.5))
+    min_dim_pass = float(policy.get("min_dim_score", 6.0))
+    block_high = bool(policy.get("block_pass_on_high_severity", True))
+
+    scores: List[float] = []
+    for d in REQUIRED_REVIEW_DIMS:
+        dim_obj = dims.get(d)
+        if not isinstance(dim_obj, dict) or "score" not in dim_obj:
+            raise ValueError(f"Review JSON dimension '{d}' is missing a numeric 'score'.")
+        try:
+            sc = float(dim_obj["score"])
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"Review JSON dimension '{d}' has non-numeric score: {dim_obj['score']!r}") from exc
+        if math.isnan(sc) or not (0.0 <= sc <= 10.0):
+            raise ValueError(f"Review JSON dimension '{d}' score out of range [0, 10]: {sc}")
+        scores.append(sc)
+
+    high_severity_issues = 0
+    for dim_val in dims.values():
+        if not isinstance(dim_val, dict):
+            continue
+        for issue in dim_val.get("issues") or []:
+            if isinstance(issue, dict) and str(issue.get("severity", "")).strip().lower() == "high":
+                high_severity_issues += 1
+
+    overall = round(sum(scores) / len(scores), 2)
+    min_dim_score = min(scores)
+    failure_reasons: List[str] = []
+    if overall < min_pass:
+        failure_reasons.append(f"overall_score {overall} < min_pass_score {min_pass}")
+    if min_dim_score < min_dim_pass:
+        failure_reasons.append(f"min_dim_score {min_dim_score} < min_dim_score threshold {min_dim_pass}")
+    if block_high and high_severity_issues > 0:
+        failure_reasons.append(f"{high_severity_issues} unresolved high-severity issue(s)")
+
+    return {
+        "overall_score": overall,
+        "min_dim_score": min_dim_score,
+        "high_severity_issues": high_severity_issues,
+        "computed_verdict": "PASS" if not failure_reasons else "REVISE",
+        "failure_reasons": failure_reasons,
+    }
+
+
+def is_review_passed(review: Any, novel: Dict[str, Any]) -> bool:
+    """Return True only if review passed engine thresholds (or has an auditable override reason)."""
+    if not isinstance(review, dict):
+        return False
+    if review.get("verdict") != "PASS":
+        return False
+    override = review.get("verdict_override")
+    if isinstance(override, dict) and str(override.get("reason", "")).strip():
+        return True
+    try:
+        ev = evaluate_review_verdict(review, novel)
+    except ValueError:
+        return False
+    if ev["computed_verdict"] != "PASS":
+        return False
+    require_evidence = bool((novel.get("review_policy") or {}).get("require_textual_evidence", True))
+    if require_evidence and review.get("unverified_quotes"):
+        return False
+    return True
+
+
+def invalidate_summaries_for_chapter(root: Path, outline: Dict[str, Any], ch_num: int) -> List[str]:
+    """Mark any existing arc/volume summaries covering ch_num as stale when ch_num is updated."""
+    vol, arc = find_arc_containing(outline, ch_num)
+    invalidated: List[str] = []
+    now = utc_now()
+
+    if vol and arc:
+        arc_id = f"vol_{vol.get('volume', 1):02d}_arc_{arc.get('arc', 1):02d}"
+        arc_path = root / "summaries/arcs" / f"{arc_id}.json"
+        if arc_path.exists():
+            arc_data = read_json(arc_path)
+            if isinstance(arc_data, dict):
+                stale_chs = sorted(set(arc_data.get("stale_chapters", [])) | {ch_num})
+                arc_data["stale"] = True
+                arc_data["stale_chapters"] = stale_chs
+                arc_data["stale_at"] = now
+                arc_data["stale_reason"] = f"Source chapter {ch_num} updated at {now}; arc summary must be refreshed."
+                atomic_write_json(arc_path, arc_data)
+                invalidated.append(arc_id)
+                append_jsonl(root / "meta/checkpoints.jsonl", {
+                    "ts": now,
+                    "event": "ARC_SUMMARY_STALE",
+                    "chapter": ch_num,
+                    "arc_id": arc_id,
+                    "status": "ok",
+                    "note": arc_data["stale_reason"],
+                })
+
+    if vol:
+        vol_id = f"vol_{vol.get('volume', 1):02d}"
+        vol_path = root / "summaries/volumes" / f"{vol_id}.json"
+        if vol_path.exists():
+            vol_data = read_json(vol_path)
+            if isinstance(vol_data, dict):
+                stale_chs = sorted(set(vol_data.get("stale_chapters", [])) | {ch_num})
+                vol_data["stale"] = True
+                vol_data["stale_chapters"] = stale_chs
+                vol_data["stale_at"] = now
+                vol_data["stale_reason"] = f"Source chapter {ch_num} updated at {now}; volume summary must be refreshed."
+                atomic_write_json(vol_path, vol_data)
+                invalidated.append(vol_id)
+
+    return invalidated
 
 
 # ---------------------------------------------------------------------------
@@ -273,68 +418,19 @@ def compute_route(root: Path) -> Dict[str, Any]:
             "reason": "World, characters, or initial rolling outline (Compass + Arc 1) is incomplete.",
         }
 
-    # 3. Book completion check
-    if len(committed) >= target_chapters and cur_ch > target_chapters:
-        return {
-            "ok": True,
-            "next_action": "COMPLETED",
-            "role": "None",
-            "committed_count": len(committed),
-            "target_chapters": target_chapters,
-            "reason": "All target chapters are committed and reviewed. Ready to export.",
-        }
-
-    # 4. Check if previous chapter was committed and ended an arc that still lacks an arc summary
-    if committed:
-        last_ch = committed[-1]
-        vol, arc, _ = find_chapter_card(outline, last_ch)
-        if arc:
-            arc_chapters = [c.get("chapter") for c in arc.get("chapters", []) if isinstance(c.get("chapter"), int)]
-            if arc_chapters and last_ch == max(arc_chapters):
-                arc_id = f"vol_{vol.get('volume', 1):02d}_arc_{arc.get('arc', 1):02d}"
-                arc_summary_path = root / "summaries/arcs" / f"{arc_id}.json"
-                if not arc_summary_path.exists():
-                    return {
-                        "ok": True,
-                        "next_action": "EDITOR_ARC_SUMMARY",
-                        "role": "Editor",
-                        "volume": vol.get("volume", 1),
-                        "arc": arc.get("arc", 1),
-                        "arc_id": arc_id,
-                        "chapter_range": [min(arc_chapters), max(arc_chapters)],
-                        "reason": f"Arc {arc_id} finished at chapter {last_ch}. Compress arc summary before rolling next arc.",
-                    }
-
-    # 5. Check if current chapter has a detailed outline card; if not -> Rolling Arc Expansion!
-    vol, arc, card = find_chapter_card(outline, cur_ch)
-    if card is None:
-        return {
-            "ok": True,
-            "next_action": "ARCHITECT_ROLL_ARC",
-            "role": "Architect",
-            "chapter": cur_ch,
-            "committed_count": len(committed),
-            "reason": f"No detailed chapter card for chapter {cur_ch}. Architect must roll out the next arc based on actual story state.",
-        }
-
-    # 6. Check current chapter lifecycle: PLAN -> DRAFT -> CHECK -> COMMIT -> REVIEW -> (REVISE | NEXT)
+    # 3. Current chapter review/revision/advance gate (MUST run before Arc summary!)
     ch_file = root / "chapters" / f"{chapter_id(cur_ch)}.md"
     sum_file = root / "summaries/chapters" / f"{chapter_id(cur_ch)}.json"
     rev_file = root / "reviews" / f"{chapter_id(cur_ch)}.json"
     draft_file = root / "drafts" / f"{chapter_id(cur_ch)}_draft.md"
     plan_file = root / "drafts" / f"{chapter_id(cur_ch)}_plan.json"
     step = progress.get("chapter_step", "NONE")
+    max_rev = novel.get("review_policy", {}).get("max_revisions_per_chapter", 2)
+    rev_count = progress.get("revision_count", 0)
+    committed_set = set(committed)
+    accepted_with_debt = set(progress.get("accepted_with_debt_chapters", []))
 
-    # Overdue foreshadowing hints for awareness
-    overdue_clues = [
-        item["id"]
-        for item in foreshadow.get("items", [])
-        if item.get("status") in ("planted", "active")
-        and item.get("payoff_by_chapter")
-        and cur_ch >= item["payoff_by_chapter"]
-    ]
-
-    if cur_ch in committed and ch_file.exists() and sum_file.exists():
+    if cur_ch in committed_set and ch_file.exists() and sum_file.exists():
         if not rev_file.exists():
             return {
                 "ok": True,
@@ -345,10 +441,7 @@ def compute_route(root: Path) -> Dict[str, Any]:
                 "reason": f"Chapter {cur_ch} is committed and awaiting 7-dimension evidence-based Editor review.",
             }
         review = read_json(rev_file, {})
-        verdict = review.get("verdict", "PASS")
-        max_rev = novel.get("review_policy", {}).get("max_revisions_per_chapter", 2)
-        rev_count = progress.get("revision_count", 0)
-        if verdict == "REVISE":
+        if not is_review_passed(review, novel):
             if rev_count < max_rev:
                 return {
                     "ok": True,
@@ -377,7 +470,108 @@ def compute_route(root: Path) -> Dict[str, Any]:
             "reason": f"Chapter {cur_ch} passed review. Run checkpoint --step ADVANCE --chapter {cur_ch + 1} to proceed.",
         }
 
-    # Chapter not yet committed -> guide Writer step-by-step
+    # 4. Check completed arcs (all chapters committed AND approved, advanced past arc end)
+    # Runs BEFORE book completion and BEFORE rolling/drafting the next arc.
+    for vol_item in volumes:
+        for arc_item in vol_item.get("arcs", []):
+            arc_chapters = sorted({
+                c.get("chapter")
+                for c in arc_item.get("chapters", [])
+                if isinstance(c.get("chapter"), int)
+            })
+            if not arc_chapters or max(arc_chapters) >= cur_ch:
+                continue
+            if not all(c in committed_set for c in arc_chapters):
+                continue
+
+            # Ensure every source chapter in this finished arc is reviewed & approved (or accepted with debt)
+            for c in arc_chapters:
+                if c in accepted_with_debt:
+                    continue
+                c_ch_file = root / "chapters" / f"{chapter_id(c)}.md"
+                c_rev_file = root / "reviews" / f"{chapter_id(c)}.json"
+                if not c_rev_file.exists():
+                    return {
+                        "ok": True,
+                        "next_action": "EDITOR_REVIEW",
+                        "role": "Editor",
+                        "chapter": c,
+                        "chapter_file": str(c_ch_file),
+                        "reason": f"Chapter {c} in completed arc is missing an Editor review before arc summarization.",
+                    }
+                c_rev = read_json(c_rev_file, {})
+                if not is_review_passed(c_rev, novel):
+                    return {
+                        "ok": True,
+                        "next_action": "WRITER_REVISE",
+                        "role": "Writer",
+                        "chapter": c,
+                        "review_file": str(c_rev_file),
+                        "reason": f"Chapter {c} in completed arc has not passed review (score {c_rev.get('overall_score')}) before arc summarization.",
+                    }
+
+            arc_id = f"vol_{vol_item.get('volume', 1):02d}_arc_{arc_item.get('arc', 1):02d}"
+            arc_summary_path = root / "summaries/arcs" / f"{arc_id}.json"
+            if not arc_summary_path.exists():
+                return {
+                    "ok": True,
+                    "next_action": "EDITOR_ARC_SUMMARY",
+                    "role": "Editor",
+                    "volume": vol_item.get("volume", 1),
+                    "arc": arc_item.get("arc", 1),
+                    "arc_id": arc_id,
+                    "chapter_range": [min(arc_chapters), max(arc_chapters)],
+                    "is_refresh": False,
+                    "reason": f"Arc {arc_id} finished and all chapters passed review. Compress arc summary before proceeding.",
+                }
+            arc_sum_data = read_json(arc_summary_path)
+            if not isinstance(arc_sum_data, dict) or arc_sum_data.get("stale") is True:
+                stale_chs = arc_sum_data.get("stale_chapters", []) if isinstance(arc_sum_data, dict) else []
+                return {
+                    "ok": True,
+                    "next_action": "EDITOR_ARC_SUMMARY",
+                    "role": "Editor",
+                    "volume": vol_item.get("volume", 1),
+                    "arc": arc_item.get("arc", 1),
+                    "arc_id": arc_id,
+                    "chapter_range": [min(arc_chapters), max(arc_chapters)],
+                    "is_refresh": True,
+                    "stale_chapters": stale_chs,
+                    "reason": f"Arc {arc_id} summary is stale after revising source chapter(s) {stale_chs}. Refresh arc summary before proceeding.",
+                }
+
+    # 5. Book completion check (after final arc summary is up to date)
+    if len(committed) >= target_chapters and cur_ch > target_chapters:
+        return {
+            "ok": True,
+            "next_action": "COMPLETED",
+            "role": "None",
+            "committed_count": len(committed),
+            "target_chapters": target_chapters,
+            "reason": "All target chapters are committed and reviewed. Ready to export.",
+        }
+
+    # 6. Check if current chapter has a detailed outline card; if not -> Rolling Arc Expansion!
+    vol, arc, card = find_chapter_card(outline, cur_ch)
+    if card is None:
+        return {
+            "ok": True,
+            "next_action": "ARCHITECT_ROLL_ARC",
+            "role": "Architect",
+            "chapter": cur_ch,
+            "committed_count": len(committed),
+            "reason": f"No detailed chapter card for chapter {cur_ch}. Architect must roll out the next arc based on actual story state.",
+        }
+
+    # 7. Chapter not yet committed -> guide Writer step-by-step
+    overdue_clues = [
+        item["id"]
+        for item in foreshadow.get("items", [])
+        if item.get("status") in ("planted", "active")
+        and item.get("payoff_by_chapter")
+        and cur_ch >= item["payoff_by_chapter"]
+    ]
+
     if not plan_file.exists() and step in ("NONE", "ADVANCE"):
         action = "WRITER_PLAN"
         reason = f"Build beat sheet / scene plan for chapter {cur_ch} using context packet."
@@ -419,11 +613,31 @@ def cmd_status(args: argparse.Namespace) -> None:
 
 def cmd_checkpoint(args: argparse.Namespace) -> None:
     root = normalize_project(args.project)
+    novel = read_json(root / "novel.json", {})
     progress = read_json(root / "meta/progress.json")
     if not progress:
         raise SystemExit(f"No meta/progress.json found in {root}")
 
     step = args.step.upper()
+    old_ch = progress.get("current_chapter")
+    if step == "ADVANCE" and isinstance(old_ch, int):
+        committed_set = set(progress.get("committed_chapters", []))
+        if old_ch in committed_set:
+            old_rev = read_json(root / "reviews" / f"{chapter_id(old_ch)}.json")
+            max_rev = novel.get("review_policy", {}).get("max_revisions_per_chapter", 2)
+            accept_flag = bool(getattr(args, "accept_with_debt", False))
+            if old_rev and not is_review_passed(old_rev, novel) and (
+                accept_flag or progress.get("revision_count", 0) >= max_rev
+            ):
+                accepted = sorted(set(progress.get("accepted_with_debt_chapters", [])) | {old_ch})
+                progress["accepted_with_debt_chapters"] = accepted
+                append_jsonl(root / "meta/decisions.jsonl", {
+                    "ts": utc_now(),
+                    "type": "ARBITER_ACCEPT_WITH_DEBT",
+                    "chapter": old_ch,
+                    "note": args.note or "Accepted stuck chapter with repair debt during ADVANCE.",
+                })
+
     if args.chapter is not None:
         progress["current_chapter"] = args.chapter
     progress["chapter_step"] = "NONE" if step == "ADVANCE" else step
@@ -610,19 +824,29 @@ def cmd_context(args: argparse.Namespace) -> None:
     if card:
         scheduled_chars = card.get("characters", []) or []
 
-    # Tier 3: Volume summaries (for completed prior volumes)
+    # Tier 3: Volume summaries (for completed prior volumes; skip stale summaries)
     volume_summaries = []
+    stale_volume_summaries = []
     vol_dir = root / "summaries/volumes"
     if vol_dir.exists():
         for p in sorted(vol_dir.glob("vol_*.json")):
-            volume_summaries.append(read_json(p))
+            vs = read_json(p)
+            if isinstance(vs, dict) and vs.get("stale") is True:
+                stale_volume_summaries.append(p.stem)
+            elif vs:
+                volume_summaries.append(vs)
 
-    # Tier 2: Arc summaries (prior arcs) + current arc chapter summaries
+    # Tier 2: Arc summaries (prior arcs; skip stale summaries so next arc never gets outdated context)
     arc_summaries = []
+    stale_arc_summaries = []
     arc_dir = root / "summaries/arcs"
     if arc_dir.exists():
         for p in sorted(arc_dir.glob("vol_*_arc_*.json")):
-            arc_summaries.append(read_json(p))
+            asum = read_json(p)
+            if isinstance(asum, dict) and asum.get("stale") is True:
+                stale_arc_summaries.append(p.stem)
+            elif asum:
+                arc_summaries.append(asum)
 
     recent_chapter_summaries = []
     sum_dir = root / "summaries/chapters"
@@ -692,6 +916,11 @@ def cmd_context(args: argparse.Namespace) -> None:
         "tier_1_previous_chapter_tail": prev_chapter_excerpt,
     }
 
+    if stale_arc_summaries:
+        packet["stale_arc_summaries_excluded"] = stale_arc_summaries
+    if stale_volume_summaries:
+        packet["stale_volume_summaries_excluded"] = stale_volume_summaries
+
     if lang == "vi":
         packet["vietnamese_address_matrix"] = filter_address_matrix(characters, scheduled_chars)
 
@@ -746,11 +975,24 @@ def cmd_commit_chapter(args: argparse.Namespace) -> None:
     atomic_write_text(ch_dest, prose + "\n")
     atomic_write_json(sum_dest, summary)
 
-    # Clear old review if this was a revision so Editor re-reviews cleanly
+    # Clear old review whenever chapter prose is updated so Editor re-reviews cleanly
     rev_path = root / "reviews" / f"{chapter_id(ch_num)}.json"
-    if args.is_revision and rev_path.exists():
+    if rev_path.exists():
         rev_path.unlink()
+        if args.is_revision:
+            progress["revision_count"] = progress.get("revision_count", 0) + 1
+    elif args.is_revision:
         progress["revision_count"] = progress.get("revision_count", 0) + 1
+
+    # Re-committed chapter must be freshly reviewed even if previously accepted with debt
+    if "accepted_with_debt_chapters" in progress:
+        progress["accepted_with_debt_chapters"] = [
+            c for c in progress.get("accepted_with_debt_chapters", []) if c != ch_num
+        ]
+
+    # Invalidate any existing arc/volume summary that covers this source chapter
+    outline = read_json(root / "outline.json", {})
+    invalidated_summaries = invalidate_summaries_for_chapter(root, outline, ch_num)
 
     committed = sorted(set(progress.get("committed_chapters", []) + [ch_num]))
     progress["committed_chapters"] = committed
@@ -772,20 +1014,10 @@ def cmd_commit_chapter(args: argparse.Namespace) -> None:
         "chapter": ch_num,
         "word_count": wc,
         "warnings": warnings,
+        "invalidated_summaries": invalidated_summaries,
         "chapter_file": str(ch_dest),
         "next_route": compute_route(root),
     }, ensure_ascii=False, indent=2))
-
-
-REQUIRED_REVIEW_DIMS = [
-    "setting_consistency",
-    "character_behavior",
-    "pacing",
-    "narrative_coherence",
-    "foreshadowing",
-    "hooks",
-    "aesthetic_quality",
-]
 
 
 def cmd_save_review(args: argparse.Namespace) -> None:
@@ -802,43 +1034,92 @@ def cmd_save_review(args: argparse.Namespace) -> None:
     prose = ch_file.read_text(encoding="utf-8")
 
     review = read_json(Path(args.review_json).expanduser().resolve())
+    if not isinstance(review, dict):
+        raise SystemExit("Review JSON must be a JSON object.")
     dims = review.get("dimensions", {})
-    missing_dims = [d for d in REQUIRED_REVIEW_DIMS if d not in dims]
-    if missing_dims:
-        raise SystemExit(f"Review JSON missing required dimensions: {missing_dims}")
+    try:
+        eval_res = evaluate_review_verdict(review, novel)
+    except ValueError as exc:
+        raise SystemExit(str(exc))
 
     # Evidence validation: check that issues include quotes and verify substring presence
-    require_evidence = novel.get("review_policy", {}).get("require_textual_evidence", True)
+    require_evidence = bool(novel.get("review_policy", {}).get("require_textual_evidence", True))
     unverified_quotes: List[str] = []
     missing_quotes = 0
+    norm_prose = _normalize_quote_text(prose)
     for dim_name, dim_val in dims.items():
-        for issue in dim_val.get("issues", []):
+        if not isinstance(dim_val, dict):
+            continue
+        for issue in dim_val.get("issues") or []:
+            if not isinstance(issue, dict):
+                continue
             quote = (issue.get("quote") or "").strip()
             if not quote:
                 missing_quotes += 1
             elif quote not in prose:
-                # Relaxed whitespace normalization check
-                norm_q = re.sub(r"\s+", " ", quote)
-                norm_p = re.sub(r"\s+", " ", prose)
-                if norm_q not in norm_p:
+                norm_q = _normalize_quote_text(quote)
+                if not norm_q or norm_q not in norm_prose:
                     unverified_quotes.append(f"{dim_name}: {quote[:60]}")
 
-    if require_evidence and missing_quotes > 0:
+    if require_evidence and (missing_quotes > 0 or unverified_quotes):
+        parts: List[str] = []
+        if missing_quotes > 0:
+            parts.append(f"{missing_quotes} issue(s) missing a direct 'quote'")
+        if unverified_quotes:
+            sample = "; ".join(unverified_quotes[:5])
+            parts.append(f"{len(unverified_quotes)} unverified quote(s) not found in chapter ({sample})")
         raise SystemExit(
-            f"Evidence-based review rejected: {missing_quotes} issue(s) are missing a direct 'quote' from the chapter."
+            f"Evidence-based review rejected: {' and '.join(parts)}."
         )
 
-    scores = [float(dims[d]["score"]) for d in REQUIRED_REVIEW_DIMS]
-    overall = round(sum(scores) / len(scores), 2)
-    min_pass = novel.get("review_policy", {}).get("min_pass_score", 7.5)
-    min_dim_score = min(scores)
+    overall = eval_res["overall_score"]
+    computed_verdict = eval_res["computed_verdict"]
+    requested_verdict = review.get("verdict")
+    warnings: List[str] = []
 
-    verdict = review.get("verdict")
-    if verdict not in ("PASS", "REVISE"):
-        verdict = "PASS" if (overall >= min_pass and min_dim_score >= 6.0) else "REVISE"
+    # Never allow arbitrary verdict_override inside untrusted review JSON
+    review.pop("verdict_override", None)
+    review.pop("verdict_enforcement_note", None)
+
+    raw_override = getattr(args, "override_pass_reason", None)
+    if raw_override is not None:
+        override_reason = raw_override.strip()
+        if not override_reason:
+            raise SystemExit("--override-pass-reason must be a non-empty explanation.")
+        verdict = "PASS"
+        override_record = {
+            "type": "FORCE_PASS",
+            "reason": override_reason,
+            "computed_verdict": computed_verdict,
+            "failure_reasons": eval_res["failure_reasons"],
+            "ts": utc_now(),
+        }
+        review["verdict_override"] = override_record
+        append_jsonl(root / "meta/decisions.jsonl", {
+            "ts": override_record["ts"],
+            "type": "REVIEW_VERDICT_OVERRIDE",
+            "chapter": ch_num,
+            "overall_score": overall,
+            "computed_verdict": computed_verdict,
+            "final_verdict": "PASS",
+            "failure_reasons": eval_res["failure_reasons"],
+            "reason": override_reason,
+        })
+    else:
+        # Engine enforces thresholds: PASS cannot bypass failing scores/high-severity issues,
+        # while Editor may still downgrade a passing score to REVISE.
+        if computed_verdict == "PASS" and requested_verdict == "REVISE":
+            verdict = "REVISE"
+        else:
+            verdict = computed_verdict
+            if requested_verdict == "PASS" and computed_verdict == "REVISE":
+                note = f"Input verdict 'PASS' overridden to 'REVISE' by engine ({'; '.join(eval_res['failure_reasons'])})."
+                review["verdict_enforcement_note"] = note
+                warnings.append(note)
 
     review["chapter"] = ch_num
     review["overall_score"] = overall
+    review["computed_verdict"] = computed_verdict
     review["verdict"] = verdict
     review["unverified_quotes"] = unverified_quotes
     review["reviewed_at"] = utc_now()
@@ -851,6 +1132,7 @@ def cmd_save_review(args: argparse.Namespace) -> None:
         "event": "EDITOR_REVIEW",
         "chapter": ch_num,
         "overall_score": overall,
+        "computed_verdict": computed_verdict,
         "verdict": verdict,
         "status": "ok",
     })
@@ -859,7 +1141,9 @@ def cmd_save_review(args: argparse.Namespace) -> None:
         "ok": True,
         "chapter": ch_num,
         "overall_score": overall,
+        "computed_verdict": computed_verdict,
         "verdict": verdict,
+        "warnings": warnings,
         "unverified_quotes": unverified_quotes,
         "next_route": compute_route(root),
     }, ensure_ascii=False, indent=2))
@@ -1012,6 +1296,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--chapter", type=int, default=None)
     sp.add_argument("--status", default="ok", choices=["ok", "failed"])
     sp.add_argument("--note", default="")
+    sp.add_argument("--accept-with-debt", action="store_true", help="Explicitly accept a non-PASS chapter with repair debt when advancing")
     sp.set_defaults(func=cmd_checkpoint)
 
     # context
@@ -1035,6 +1320,11 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("project")
     sp.add_argument("--chapter", type=int, required=True)
     sp.add_argument("--review-json", required=True)
+    sp.add_argument(
+        "--override-pass-reason",
+        default=None,
+        help="Auditable exception reason to force PASS despite failing thresholds (logged to meta/decisions.jsonl)",
+    )
     sp.set_defaults(func=cmd_save_review)
 
     # steer
@@ -1068,7 +1358,19 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+def _ensure_utf8_stdio() -> None:
+    """Ensure stdout/stderr emit UTF-8 on non-UTF-8 locales (e.g. default Windows cp1252)."""
+    for stream in (sys.stdout, sys.stderr):
+        reconf = getattr(stream, "reconfigure", None)
+        if callable(reconf):
+            try:
+                reconf(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+
+
 def main() -> None:
+    _ensure_utf8_stdio()
     parser = build_parser()
     args = parser.parse_args()
     args.func(args)

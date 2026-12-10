@@ -62,7 +62,7 @@ Each role has a strict boundary so planning, drafting, critiquing, and arbitrati
 ### Core Mandate: Evidence-Based Critique
 - Read `chapters/ch_NNN.md` with fresh, critical eyes.
 - Score all **7 dimensions** (and 5 Aesthetic sub-metrics) using `references/review-rubric.md`.
-- **Mandatory Proof Rule**: Every single issue MUST contain a verbatim `quote` copied from `chapters/ch_NNN.md` and an actionable `fix`. `novel_engine.py save-review` will reject reviews with missing quotes and flag hallucinated quotes.
+- **Mandatory Proof Rule**: Every single issue MUST contain a verbatim `quote` copied from `chapters/ch_NNN.md` and an actionable `fix`. When `require_textual_evidence=true`, `novel_engine.py save-review` rejects reviews with missing OR unverified/hallucinated quotes, and enforces PASS thresholds deterministically from scores and high-severity issues.
 - Be calibrated: `7.5–8.2` = solid publishable chapter; `8.5+` = genuinely memorable; `< 7.5` or any dimension `< 6.0` = `REVISE`.
 
 ### Arc / Volume Compression (`EDITOR_ARC_SUMMARY`)
