@@ -100,6 +100,102 @@ def _normalize_quote_text(text: str) -> str:
     return re.sub(r"\s+", " ", norm).strip()
 
 
+# ---------------------------------------------------------------------------
+# English Prose Quality & Language Purity Checker (style-english.md)
+# ---------------------------------------------------------------------------
+
+VIETNAMESE_DIACRITIC_RE = re.compile(
+    r"[ăâđêôơưĂÂĐÊÔƠƯàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ"
+    r"ÀÁẢÃẠẰẮẲẴẶẦẤẨẪẬÈÉẺẼẸỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌỒỐỔỖỘỜỚỞỠỢÙÚỦŨỤỪỨỬỮỰỲÝỶỸỴ]"
+)
+
+ENGLISH_AI_SLOP_PATTERNS: List[Tuple[str, re.Pattern[str]]] = [
+    ("shiver ran down spine", re.compile(r"\ba shiver ran down (?:his|her|their|my) spine\b", re.IGNORECASE)),
+    ("breath didn't know holding", re.compile(r"\bbreath (?:he|she|they|i) didn['’]t know (?:he|she|they|i) (?:was|were) holding\b", re.IGNORECASE)),
+    ("a testament to", re.compile(r"\ba testament to\b", re.IGNORECASE)),
+    ("a symphony of", re.compile(r"\ba symphony of\b", re.IGNORECASE)),
+    ("palpable tension", re.compile(r"\bpalpable tension\b", re.IGNORECASE)),
+    ("eyes widened in shock", re.compile(r"\beyes widened in shock\b", re.IGNORECASE)),
+    ("knuckles turned white", re.compile(r"\bknuckles turned white\b", re.IGNORECASE)),
+    ("a predatory smile", re.compile(r"\ba predatory smile\b", re.IGNORECASE)),
+    ("little did X know", re.compile(r"\blittle did (?:he|she|they) know\b", re.IGNORECASE)),
+    ("the air was thick with", re.compile(r"\bthe air was thick with\b", re.IGNORECASE)),
+    ("tapestry", re.compile(r"\btapestry\b", re.IGNORECASE)),
+    ("delve", re.compile(r"\bdelve(?:d|s|ing)?\b", re.IGNORECASE)),
+    ("beacon", re.compile(r"\bbeacon\b", re.IGNORECASE)),
+    ("ethereal", re.compile(r"\bethereal\b", re.IGNORECASE)),
+    ("nothing would ever be the same", re.compile(r"\bnothing would ever be the same\b", re.IGNORECASE)),
+]
+
+ENGLISH_FILTER_WORD_RE = re.compile(
+    r"\b(?:he|she|they|i)\s+(?:saw|felt|noticed|realized|heard|watched|sensed)\s+(?:that\b|the\b|a\b|his\b|her\b)",
+    re.IGNORECASE,
+)
+
+ENGLISH_ANTITHESIS_RE = re.compile(
+    r"\b(?:it wasn['’]t just|not\s+just\s+\w+[^.!?]{0,40}(?:—|--|,\s*but\s+)|not\s+\w+,\s*but\s+)",
+    re.IGNORECASE,
+)
+
+
+def check_english_prose(prose: str) -> Dict[str, Any]:
+    """Deterministic English quality & purity check aligned with style-english.md."""
+    lines = prose.splitlines()
+    vietnamese_leaks: List[Dict[str, Any]] = []
+    ai_slop_hits: List[Dict[str, Any]] = []
+    filter_word_hits: List[Dict[str, Any]] = []
+    antithesis_hits: List[Dict[str, Any]] = []
+    unbalanced_quote_lines: List[Dict[str, Any]] = []
+
+    for lineno, raw_line in enumerate(lines, start=1):
+        line = raw_line.strip()
+        if not line:
+            continue
+        if VIETNAMESE_DIACRITIC_RE.search(line):
+            vietnamese_leaks.append({"line": lineno, "excerpt": line[:120]})
+        for label, pat in ENGLISH_AI_SLOP_PATTERNS:
+            if pat.search(line):
+                ai_slop_hits.append({"line": lineno, "pattern": label, "excerpt": line[:120]})
+        for m in ENGLISH_FILTER_WORD_RE.finditer(line):
+            filter_word_hits.append({"line": lineno, "match": m.group(0), "excerpt": line[:120]})
+        if ENGLISH_ANTITHESIS_RE.search(line):
+            antithesis_hits.append({"line": lineno, "excerpt": line[:120]})
+
+        # Check unmatched quotation marks on a paragraph line (excluding contractions/apostrophes)
+        smart_delta = line.count("\u201c") - line.count("\u201d")
+        straight_odd = (line.count('"') % 2 == 1) and ("\u201c" not in line and "\u201d" not in line)
+        if smart_delta != 0 or straight_odd:
+            unbalanced_quote_lines.append({"line": lineno, "excerpt": line[:120]})
+
+    wc = count_words(prose, "en")
+    warnings: List[str] = []
+    errors: List[str] = []
+    if vietnamese_leaks:
+        errors.append(f"Found {len(vietnamese_leaks)} line(s) containing Vietnamese diacritics in English prose.")
+    if ai_slop_hits:
+        patterns = sorted({h["pattern"] for h in ai_slop_hits})
+        warnings.append(f"Found {len(ai_slop_hits)} English AI-slop cliché hit(s): {', '.join(patterns[:6])}.")
+    if len(filter_word_hits) > max(4, wc // 400):
+        warnings.append(f"High filter-word density ({len(filter_word_hits)} hits in {wc} words); tighten psychic distance.")
+    if len(antithesis_hits) > 2:
+        warnings.append(f"Overused 'Not X, but Y' antithesis cadence ({len(antithesis_hits)} times; style guide limit is 1-2/chapter).")
+    if unbalanced_quote_lines:
+        warnings.append(f"Found {len(unbalanced_quote_lines)} line(s) with unbalanced quotes (may affect TTS speaker attribution).")
+
+    return {
+        "ok": len(errors) == 0,
+        "language": "en",
+        "word_count": wc,
+        "errors": errors,
+        "warnings": warnings,
+        "vietnamese_leaks": vietnamese_leaks[:20],
+        "ai_slop_hits": ai_slop_hits[:20],
+        "filter_word_hits": filter_word_hits[:20],
+        "antithesis_hits": antithesis_hits[:20],
+        "unbalanced_quote_lines": unbalanced_quote_lines[:20],
+    }
+
+
 REQUIRED_REVIEW_DIMS = [
     "setting_consistency",
     "character_behavior",
@@ -960,6 +1056,12 @@ def cmd_commit_chapter(args: argparse.Namespace) -> None:
     if wc < min_words:
         warnings.append(f"Word count ({wc}) is below configured minimum ({min_words}).")
 
+    english_quality: Optional[Dict[str, Any]] = None
+    if lang == "en":
+        english_quality = check_english_prose(prose)
+        warnings.extend(english_quality["errors"])
+        warnings.extend(english_quality["warnings"])
+
     required_summary_keys = ["chapter", "title", "summary", "characters_present"]
     missing = [k for k in required_summary_keys if k not in summary]
     if missing:
@@ -1009,7 +1111,7 @@ def cmd_commit_chapter(args: argparse.Namespace) -> None:
         "status": "ok",
     })
 
-    print(json.dumps({
+    payload_out: Dict[str, Any] = {
         "ok": True,
         "chapter": ch_num,
         "word_count": wc,
@@ -1017,7 +1119,47 @@ def cmd_commit_chapter(args: argparse.Namespace) -> None:
         "invalidated_summaries": invalidated_summaries,
         "chapter_file": str(ch_dest),
         "next_route": compute_route(root),
-    }, ensure_ascii=False, indent=2))
+    }
+    if english_quality is not None:
+        payload_out["english_quality"] = english_quality
+    print(json.dumps(payload_out, ensure_ascii=False, indent=2))
+
+
+def cmd_check_prose(args: argparse.Namespace) -> None:
+    """Run deterministic language purity & craft check on a draft or committed chapter."""
+    root = normalize_project(args.project)
+    novel = read_json(root / "novel.json", {})
+    lang = (args.lang or novel.get("language") or "en").lower()
+
+    if args.file:
+        target_path = Path(args.file).expanduser().resolve()
+    elif args.chapter is not None:
+        ch_path = root / "chapters" / f"{chapter_id(args.chapter)}.md"
+        draft_path = root / "drafts" / f"{chapter_id(args.chapter)}_draft.md"
+        target_path = ch_path if ch_path.exists() else draft_path
+    else:
+        raise SystemExit("Provide either --file <path> or --chapter <N>.")
+
+    if not target_path.exists():
+        raise SystemExit(f"Prose file not found: {target_path}")
+
+    prose = target_path.read_text(encoding="utf-8")
+    if lang == "en":
+        report = check_english_prose(prose)
+    else:
+        wc = count_words(prose, "vi")
+        report = {
+            "ok": True,
+            "language": "vi",
+            "word_count": wc,
+            "errors": [],
+            "warnings": [],
+            "note": "Deterministic English slop/purity checks run only for lang='en'; use Editor 7-dim review + address_matrix for Vietnamese.",
+        }
+    report["file"] = str(target_path)
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    if not report["ok"] or (args.strict and report.get("warnings")):
+        sys.exit(1)
 
 
 def cmd_save_review(args: argparse.Namespace) -> None:
@@ -1354,6 +1496,15 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--format", default="md", choices=["md", "txt"])
     sp.add_argument("--out", default=None)
     sp.set_defaults(func=cmd_export)
+
+    # check-prose
+    sp = sub.add_parser("check-prose", help="Run deterministic English purity, anti-AI-slop, and quote checks")
+    sp.add_argument("project")
+    sp.add_argument("--file", default=None, help="Path to draft/chapter markdown file")
+    sp.add_argument("--chapter", type=int, default=None, help="Chapter number to inspect (chapters/ch_NNN.md or drafts/ch_NNN_draft.md)")
+    sp.add_argument("--lang", default=None, choices=["vi", "en"], help="Override project language")
+    sp.add_argument("--strict", action="store_true", help="Exit non-zero on warnings as well as errors")
+    sp.set_defaults(func=cmd_check_prose)
 
     return p
 

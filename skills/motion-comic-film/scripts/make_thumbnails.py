@@ -50,6 +50,40 @@ THUMB_STYLE_9X16 = (
 )
 
 
+THUMB_STYLE_16X9_EN = (
+    "Ultra-dramatic 16:9 widescreen YouTube dark progression fantasy motion-comic key-art thumbnail illustration, "
+    "high-craft atmospheric graphic-novel ink-and-cel style matching the reference sheets. "
+    "COMPOSITION RULE: Place the main character(s) and hero glowing prop prominently on the RIGHT 55% of the frame, "
+    "with dramatic dark stormy atmospheric negative space on the LEFT 42% so a bold headline sits cleanly on the left. "
+    "Intense rim lighting, high visual contrast, expressive emotion, crisp ink lines. "
+    "STRICTLY NO text, NO letters, NO numbers, NO logos, NO UI, NO watermarks.\nKey Art Scene: "
+)
+
+THUMB_STYLE_9X16_EN = (
+    "Ultra-dramatic 9:16 vertical TikTok / YouTube Shorts dark progression fantasy motion-comic poster key-art illustration, "
+    "high-craft atmospheric graphic-novel ink-and-cel style matching the reference sheets. "
+    "COMPOSITION RULE: Center the character's intense expressive face and glowing hero prop in the UPPER-MIDDLE band (18%-62% from top), "
+    "keeping the top 15% and lower 32% darker and atmospheric so a vertical title remains crystal-clear. "
+    "Intense rim lighting, dramatic rain/embers, high contrast, crisp ink lines. "
+    "STRICTLY NO text, NO letters, NO numbers, NO logos, NO UI, NO watermarks.\nKey Art Scene: "
+)
+
+
+def _episode_lang(E: EpisodePaths, proj: Dict[str, Any]) -> str:
+    plang = str(proj.get("language", "")).strip().lower()
+    if plang in ("vi", "en"):
+        return plang
+    if E.novel_dir and (E.novel_dir / "novel.json").exists():
+        try:
+            n = json.loads((E.novel_dir / "novel.json").read_text(encoding="utf-8"))
+            nlang = str(n.get("language", "")).strip().lower()
+            if nlang in ("vi", "en"):
+                return nlang
+        except Exception:
+            pass
+    return "vi"
+
+
 def prep_transparent_logo(src_path: Path, dst_png: Path, size: int = 512) -> Path:
     """Convert a generated dark/black-background emblem into a clean transparent PNG watermark."""
     dst_png.parent.mkdir(parents=True, exist_ok=True)
@@ -115,12 +149,14 @@ def build_thumbnail_jobs(
     size: str = "1K",
 ) -> tuple[Dict[str, Any], List[Dict[str, Any]]]:
     proj = json.loads(E.project_json.read_text(encoding="utf-8")) if E.project_json.exists() else {}
+    lang = _episode_lang(E, proj)
     raw_title = proj.get("title", "UNTITLED")
     parts = [p.strip() for p in raw_title.split("—", 1)]
     series_title = parts[0]
     ep_sub = subtitle or (parts[1] if len(parts) > 1 else "")
     ch_num = int(proj.get("source_chapter", 1) or 1)
-    badge = episode_badge or f"TẬP {ch_num:02d}"
+    default_badge = f"EP {ch_num:02d}" if lang == "en" else f"TẬP {ch_num:02d}"
+    badge = default_badge if episode_badge is None else episode_badge
 
     resolved_refs = [resolve_ref_path(E, r) for r in (refs or [])]
     default_scene = (
@@ -130,8 +166,8 @@ def build_thumbnail_jobs(
     sc16 = scene_16x9 or default_scene
     sc9 = scene_9x16 or sc16
 
-    p16 = THUMB_STYLE_16X9 + sc16
-    p9 = THUMB_STYLE_9X16 + sc9
+    p16 = (THUMB_STYLE_16X9_EN if lang == "en" else THUMB_STYLE_16X9) + sc16
+    p9 = (THUMB_STYLE_9X16_EN if lang == "en" else THUMB_STYLE_9X16) + sc9
 
     # Validate both jobs against exact Flow2API model registry contract
     validate_and_build_payload(model=model, prompt=p16, aspect_ratio="16:9", image_size=size, refs=resolved_refs)
@@ -202,7 +238,7 @@ def compose_thumbnails(E: EpisodePaths) -> List[Path]:
             "outImage": str(out_file.resolve()),
             "aspect": aspect,
             "seriesTitle": meta.get("seriesTitle", ""),
-            "episodeBadge": meta.get("episodeBadge", "TẬP 01"),
+            "episodeBadge": meta.get("episodeBadge", ""),
             "hook": meta.get("hook", ""),
             "subtitle": meta.get("subtitle", ""),
             "channelName": brand.get("channel_name", ""),
@@ -230,7 +266,8 @@ def main() -> None:
     ap.add_argument("--prep-logo", default="", help="Key black background from a generated logo image -> 02_cast/brand/logo.png")
     ap.add_argument("--hook", default="", help="Short punchy 2-5 word headline (use \\n for line break)")
     ap.add_argument("--subtitle", default="", help="Optional episode subtitle line")
-    ap.add_argument("--badge", default="", help="Episode badge (default: TẬP NN)")
+    ap.add_argument("--badge", default=None, help="Episode badge (default: EP NN for EN, TẬP NN for VI; pass empty string '' or --no-badge to omit)")
+    ap.add_argument("--no-badge", action="store_true", help="Omit episode badge from thumbnail (recommended for higher CTR with new viewers)")
     ap.add_argument("--scene-16x9", default="", help="Key art visual prompt for 16:9 YouTube thumbnail")
     ap.add_argument("--scene-9x16", default="", help="Key art visual prompt for 9:16 vertical thumbnail")
     ap.add_argument("--refs", default="", help="Comma-separated ref files (refs/, locations/, props/)")
@@ -245,13 +282,17 @@ def main() -> None:
         print(f"wrote transparent brand logo -> {dst}")
 
     if args.gen_jobs:
-        hook_text = args.hook.replace("\\n", "\n") if args.hook else "KHỞI ĐẦU HUYẾT THỀ"
+        proj = json.loads(E.project_json.read_text(encoding="utf-8")) if E.project_json.exists() else {}
+        lang = _episode_lang(E, proj)
+        default_hook = "THE OATH BEGINS" if lang == "en" else "KHỞI ĐẦU HUYẾT THỀ"
+        hook_text = args.hook.replace("\\n", "\n") if args.hook else default_hook
         ref_list = [x.strip() for x in args.refs.split(",") if x.strip()]
+        badge_val = "" if args.no_badge else args.badge
         meta, jobs = build_thumbnail_jobs(
             E,
             hook=hook_text,
             subtitle=args.subtitle,
-            episode_badge=args.badge or None,
+            episode_badge=badge_val,
             scene_16x9=args.scene_16x9 or None,
             scene_9x16=args.scene_9x16 or None,
             refs=ref_list,

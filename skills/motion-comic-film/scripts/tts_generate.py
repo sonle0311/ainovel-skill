@@ -49,18 +49,42 @@ def find_vieneu_python() -> Optional[Path]:
     if os.environ.get("VIENEU_PYTHON"):
         candidates.append(Path(os.environ["VIENEU_PYTHON"]).expanduser())
     candidates.append(Path.home() / ".local/share/ainovel-tts/.venv/bin/python")
+    candidates.append(Path.home() / ".local/share/ainovel-tts/.venv/Scripts/python.exe")
     for p in candidates:
         if p.exists() and p.resolve() != Path(sys.executable).resolve():
             return p
     return None
 
 
-def detect_provider(preferred: str, api_url: Optional[str]) -> str:
+def detect_episode_language(E: Any, explicit: Optional[str] = None) -> str:
+    if explicit and explicit.lower() in ("vi", "en"):
+        return explicit.lower()
+    if E.project_json.exists():
+        try:
+            proj = json.loads(E.project_json.read_text(encoding="utf-8"))
+            lang = str(proj.get("language", "")).strip().lower()
+            if lang in ("vi", "en"):
+                return lang
+        except Exception:
+            pass
+    if E.novel_dir and (E.novel_dir / "novel.json").exists():
+        try:
+            novel = json.loads((E.novel_dir / "novel.json").read_text(encoding="utf-8"))
+            lang = str(novel.get("language", "")).strip().lower()
+            if lang in ("vi", "en"):
+                return lang
+        except Exception:
+            pass
+    return "vi"
+
+
+def detect_provider(preferred: str, api_url: Optional[str], lang: str = "vi") -> str:
     if preferred != "auto":
         return preferred
     if api_url:
-        return "vieneu"
-    if has_module("vieneu") or find_vieneu_python() is not None:
+        return "vieneu" if lang == "vi" else "qwen3-mlx"
+    # VieNeu-TTS is Vietnamese-focused; for English episodes prefer Qwen3-MLX -> Edge Neural -> macOS
+    if lang == "vi" and (has_module("vieneu") or find_vieneu_python() is not None):
         return "vieneu"
     if has_module("mlx_audio") or has_module("qwen_tts"):
         return "qwen3-mlx"
@@ -68,7 +92,7 @@ def detect_provider(preferred: str, api_url: Optional[str]) -> str:
         return "edge"
     if shutil.which("say"):
         return "macos"
-    raise SystemExit("No TTS provider available. Install `vieneu`, `qwen3-tts-apple-silicon`, or `edge-tts`.")
+    raise SystemExit("No TTS provider available. Install `edge-tts` (EN/VI), `vieneu` (VI), or `qwen3-tts-apple-silicon`.")
 
 
 def normalize_wav(src: Path, dst: Path, pitch_semitones: float = 0.0, reverb: bool = False) -> None:
@@ -160,9 +184,10 @@ def synth_qwen3_mlx(text: str, out_raw: Path, spk_cfg: Dict[str, Any], api_url: 
     )
 
 
-def synth_edge(text: str, out_raw: Path, spk_cfg: Dict[str, Any]) -> None:
+def synth_edge(text: str, out_raw: Path, spk_cfg: Dict[str, Any], lang: str = "vi") -> None:
     import time
-    voice = spk_cfg.get("edge_voice", "vi-VN-NamMinhNeural")
+    default_voice = "en-US-AndrewMultilingualNeural" if lang == "en" else "vi-VN-NamMinhNeural"
+    voice = spk_cfg.get("edge_voice", default_voice)
     rate = spk_cfg.get("edge_rate", "+0%")
     pitch = spk_cfg.get("edge_pitch", "+0Hz")
     cmd = ["edge-tts", "--voice", voice, f"--rate={rate}", f"--pitch={pitch}", "--text", text, "--write-media", str(out_raw)]
@@ -178,9 +203,10 @@ def synth_edge(text: str, out_raw: Path, spk_cfg: Dict[str, Any]) -> None:
     raise last_err  # type: ignore[misc]
 
 
-def synth_macos(text: str, out_raw: Path, spk_cfg: Dict[str, Any]) -> None:
-    voice = spk_cfg.get("macos_voice", "Linh")
-    rate = str(spk_cfg.get("rate", 182))
+def synth_macos(text: str, out_raw: Path, spk_cfg: Dict[str, Any], lang: str = "vi") -> None:
+    default_voice = "Daniel" if lang == "en" else "Linh"
+    voice = spk_cfg.get("macos_voice", default_voice)
+    rate = str(spk_cfg.get("rate", 175 if lang == "en" else 182))
     subprocess.run(["say", "-v", voice, "-r", rate, "-o", str(out_raw), text], check=True)
 
 
@@ -188,6 +214,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="Multi-provider TTS generator for motion-comic-film")
     ap.add_argument("project", help="Path to motion-comic project directory")
     ap.add_argument("--provider", default="auto", choices=["auto", "vieneu", "qwen3-mlx", "edge", "macos"])
+    ap.add_argument("--lang", default=None, choices=["vi", "en"], help="Override episode language (auto-detected from project.json / novel.json)")
     ap.add_argument("--api-url", default=None, help="Optional local HTTP endpoint for VieNeu-TTS or Qwen3-TTS server")
     ap.add_argument("--force", action="store_true", help="Regenerate existing voice/<id>.wav files")
     ap.add_argument("--only", default="", help="Comma-separated line IDs to synthesize (implies force for those lines)")
@@ -206,7 +233,8 @@ def main() -> None:
     default_spk = voices_cfg.get("default_speaker", "narrator")
     speakers = voices_cfg.get("speakers", {})
 
-    provider = detect_provider(args.provider, args.api_url)
+    lang = detect_episode_language(E, args.lang)
+    provider = detect_provider(args.provider, args.api_url, lang=lang)
     # Auto-delegate to dedicated VieNeu venv if system python lacks `vieneu`
     if provider == "vieneu" and not args.api_url and not has_module("vieneu"):
         vpy = find_vieneu_python()
@@ -239,9 +267,9 @@ def main() -> None:
         elif provider == "qwen3-mlx":
             synth_qwen3_mlx(item["text"], raw, spk_cfg, args.api_url)
         elif provider == "edge":
-            synth_edge(item["text"], raw, spk_cfg)
+            synth_edge(item["text"], raw, spk_cfg, lang=lang)
         else:
-            synth_macos(item["text"], raw, spk_cfg)
+            synth_macos(item["text"], raw, spk_cfg, lang=lang)
 
         pitch = float(spk_cfg.get("pitch_semitones", spk_cfg.get("pitch", 0.0)))
         reverb = bool(spk_cfg.get("reverb", False))
@@ -251,6 +279,7 @@ def main() -> None:
 
     print(json.dumps({
         "ok": True,
+        "language": lang,
         "provider": provider,
         "generated": generated,
         "skipped": skipped,

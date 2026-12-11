@@ -225,9 +225,10 @@ function title(a, end) {
   X.fillStyle = gold; X.fillRect(W / 2 - sx(110), baseY + sx(76), sx(220), sx(2.5));
   if (end) {
     let curY = baseY + sx(122);
-    const epNum = P.source_chapter ? `HẾT TẬP ${String(P.source_chapter).padStart(2, '0')}` : '';
+    const isEn = String(P.language || '').toLowerCase() === 'en';
+    const epNum = P.source_chapter ? `${isEn ? 'END OF EPISODE' : 'HẾT TẬP'} ${String(P.source_chapter).padStart(2, '0')}` : '';
     const subLines = (P.endCard || []).filter(l => l.trim().toLowerCase() !== mainTitle.trim().toLowerCase());
-    if (epNum && !subLines.some(l => l.toUpperCase().includes('TẬP'))) subLines.unshift(epNum);
+    if (epNum && !subLines.some(l => /TẬP|EPISODE/i.test(l))) subLines.unshift(epNum);
     subLines.forEach((l, i) => {
       X.font = `600 ${sx(i === 0 ? 34 : 28)}px ${P.font}`;
       X.fillStyle = i === 0 ? '#f0e9da' : '#b8b1a3';
@@ -235,7 +236,7 @@ function title(a, end) {
       curY += sx(50);
     });
     if (P.nextEpisode) {
-      const pref = (B.outro && B.outro.next_episode_prefix) || 'Tập tiếp theo:';
+      const pref = (B.outro && B.outro.next_episode_prefix) || (isEn ? 'Next Episode:' : 'Tập tiếp theo:');
       X.font = `700 ${sx(26)}px ${P.font}`; X.fillStyle = gold;
       X.fillText(`${pref} ${P.nextEpisode}`, W / 2, curY + sx(18));
       curY += sx(64);

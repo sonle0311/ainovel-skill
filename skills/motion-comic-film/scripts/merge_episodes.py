@@ -48,8 +48,24 @@ def read_json(path: Path, default: Any = None) -> Any:
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else default
 
 
-def chapter_title_from_series(series_root: Path, ch_num: int) -> Tuple[str, str]:
+def detect_series_language(series_root: Path, explicit: str | None = None, chapters: List[int] | None = None) -> str:
+    if explicit and explicit.lower() in ("vi", "en"):
+        return explicit.lower()
+    novel = read_json(series_root / "01_novel" / "novel.json", {})
+    lang = str(novel.get("language", "")).strip().lower()
+    if lang in ("vi", "en"):
+        return lang
+    for ch in (chapters or [1]):
+        proj = read_json(series_root / "03_episodes" / f"ep_{ch:03d}" / "script" / "project.json", {})
+        plang = str(proj.get("language", "")).strip().lower()
+        if plang in ("vi", "en"):
+            return plang
+    return "vi"
+
+
+def chapter_title_from_series(series_root: Path, ch_num: int, *, lang: str | None = None) -> Tuple[str, str]:
     """Return (series_title, chapter_title) from 01_novel or 03_episodes/ep_NNN/script/project.json."""
+    resolved_lang = detect_series_language(series_root, lang, [ch_num])
     novel = read_json(series_root / "01_novel" / "novel.json", {})
     series_title = novel.get("title", "")
     ch_sum = read_json(series_root / "01_novel" / "summaries" / "chapters" / f"ch_{ch_num:03d}.json", {})
@@ -61,7 +77,8 @@ def chapter_title_from_series(series_root: Path, ch_num: int) -> Tuple[str, str]
             series_title = parts[0]
         if not ch_title and len(parts) > 1:
             ch_title = parts[1]
-    return series_title or series_root.name, ch_title or f"Chương {ch_num}"
+    fallback_ch = f"Chapter {ch_num}" if resolved_lang == "en" else f"Chương {ch_num}"
+    return series_title or series_root.name, ch_title or fallback_ch
 
 
 def prep_chapters_for_bundle(
@@ -72,28 +89,32 @@ def prep_chapters_for_bundle(
     episode_title: str,
     next_episode: str = "",
     aspect: str = "16:9",
+    lang: str | None = None,
 ) -> List[Path]:
     """Configure each chapter's project.json cleanly so intermediate chapters fade out without duplicate Outros."""
+    resolved_lang = detect_series_language(series_root, lang, chapters)
     size = [1920, 1080] if aspect == "16:9" else [1080, 1920]
     updated: List[Path] = []
     for idx, ch_num in enumerate(chapters):
         ep_dir = series_root / "03_episodes" / f"ep_{ch_num:03d}"
         E = resolve_episode(ep_dir)
         proj = read_json(E.project_json, {})
-        series_title, ch_title = chapter_title_from_series(series_root, ch_num)
+        series_title, ch_title = chapter_title_from_series(series_root, ch_num, lang=resolved_lang)
 
         is_first = idx == 0
         is_last = idx == len(chapters) - 1
 
         proj["aspect"] = aspect
         proj["size"] = size
+        proj["language"] = resolved_lang
         proj["source_chapter"] = ch_num
         proj["bundle_episode"] = episode_num
         proj["disableIntro"] = not is_first
         proj["disableOutro"] = not is_last
         proj["tail"] = 7.0 if is_last else 1.8
         if is_last:
-            proj["endCard"] = [f"HẾT TẬP {episode_num:02d}", episode_title or ch_title]
+            end_label = f"END OF EPISODE {episode_num:02d}" if resolved_lang == "en" else f"HẾT TẬP {episode_num:02d}"
+            proj["endCard"] = [end_label, episode_title or ch_title]
             if next_episode:
                 proj["nextEpisode"] = next_episode
         else:
@@ -115,9 +136,11 @@ def render_intertitle_clip(
     height: int = 1080,
     dur: float = 3.2,
     fps: int = 24,
+    lang: str | None = None,
 ) -> Path:
     """Render a 3.2s cinematic Chapter Intertitle Card video with subtle bronze temple gong transition."""
-    series_title, ch_title = chapter_title_from_series(series_root, ch_num)
+    resolved_lang = detect_series_language(series_root, lang, [ch_num])
+    series_title, ch_title = chapter_title_from_series(series_root, ch_num, lang=resolved_lang)
     brand = read_json(series_root / "02_cast" / "brand" / "brand.json", {})
     logo = series_root / "02_cast" / "brand" / "logo.png"
 
@@ -125,7 +148,7 @@ def render_intertitle_clip(
         "outImage": str(out_jpg.resolve()),
         "width": width,
         "height": height,
-        "chapterLabel": f"CHƯƠNG {ch_num:02d}",
+        "chapterLabel": f"CHAPTER {ch_num:02d}" if resolved_lang == "en" else f"CHƯƠNG {ch_num:02d}",
         "chapterTitle": ch_title,
         "seriesTitle": series_title,
         "channelName": brand.get("channel_name", ""),
@@ -181,12 +204,52 @@ def build_upload_pack_markdown(
     thumb_16x9: Path | None,
     thumb_9x16: Path | None,
     next_episode: str = "",
+    lang: str = "vi",
 ) -> str:
+    tag_slug = "".join(w.capitalize() for w in series_title.split())
+    channel_tag = "".join(w.capitalize() for w in channel_name.split()) or "MotionComic"
+
+    if lang == "en":
+        ch_range = f"Chapters {chapters[0][0]}–{chapters[-1][0]}" if len(chapters) > 1 else f"Chapter {chapters[0][0]}"
+        # Story-hook-first title for higher CTR on English YouTube feeds
+        yt_title = f"{episode_title} | {series_title} ({ch_range}) — Dark Progression Fantasy"
+        ts_lines = "\n".join(f"{format_yt_timestamp(t0)} Chapter {num}: {title}" for num, title, t0 in chapters)
+        next_line = f"\n👉 Up Next: **{next_episode}**\n" if next_episode else ""
+        return f"""# YouTube Upload Pack — {series_title} · Episode {episode_num:02d}
+
+- **Video (16:9 Full HD):** `{video_path}` ({format_yt_timestamp(total_dur)})
+- **Widescreen Thumbnail (YouTube 16:9):** `{thumb_16x9 or '(not generated)'}`
+- **Vertical Poster (Shorts/TikTok 9:16):** `{thumb_9x16 or '(not generated)'}`
+
+## Suggested High-CTR YouTube Title
+```text
+{yt_title}
+```
+
+## Description & Chapters (Copy-Paste into YouTube Studio)
+```text
+⚔️ {episode_title} — {series_title.upper()} ({ch_range})
+An original Dark Progression Fantasy Motion Comic by {channel_name} ({handle}).
+
+⏱ CHAPTERS:
+{ts_lines}
+{next_line}
+📌 Original illustrated dark fantasy story with consistent character art, immersive narration, and cinematic sound design.
+👉 Subscribe to {channel_name} and turn on notifications for the next chapter!
+
+#{channel_tag} #DarkFantasy #ProgressionFantasy #MotionComic #FantasyAudiobook #LitRPG #{tag_slug}
+```
+
+## Tags
+```text
+dark fantasy audiobook, progression fantasy, fantasy story, motion comic, original fantasy, dark fantasy lore, grimdark fantasy, litrpg audiobook, {series_title}, {channel_name}
+```
+"""
+
     ch_range = f"Chương {chapters[0][0]}–{chapters[-1][0]}" if len(chapters) > 1 else f"Chương {chapters[0][0]}"
     yt_title = f"[{series_title}] Tập {episode_num:02d}: {episode_title} ({ch_range}) | {channel_name}"
     ts_lines = "\n".join(f"{format_yt_timestamp(t0)} Chương {num}: {title}" for num, title, t0 in chapters)
     next_line = f"\n👉 Đón xem tiếp: **{next_episode}**\n" if next_episode else ""
-    tag_slug = "".join(w.capitalize() for w in series_title.split())
 
     return f"""# YouTube Upload Pack — {series_title} · Tập {episode_num:02d}
 
@@ -230,12 +293,16 @@ def merge_chapters(
     out_path: Path,
     aspect: str = "16:9",
     intertitle_dur: float = 3.2,
+    lang: str | None = None,
 ) -> Dict[str, Any]:
+    resolved_lang = detect_series_language(series_root, lang, chapters)
     width, height = (1920, 1080) if aspect == "16:9" else (1080, 1920)
-    series_title, first_ch_title = chapter_title_from_series(series_root, chapters[0])
+    series_title, first_ch_title = chapter_title_from_series(series_root, chapters[0], lang=resolved_lang)
     brand = read_json(series_root / "02_cast" / "brand" / "brand.json", {})
-    channel_name = brand.get("channel_name", "Linh Họa Các")
-    handle = brand.get("handle", "@linhhoacac")
+    default_ch_name = "Dark Ink Chronicles" if resolved_lang == "en" else "Linh Họa Các"
+    default_handle = "@darkinkchronicles" if resolved_lang == "en" else "@linhhoacac"
+    channel_name = brand.get("channel_name", default_ch_name)
+    handle = brand.get("handle", default_handle)
 
     work_dir = series_root / "04_exports" / f".merge_ep{episode_num:02d}"
     work_dir.mkdir(parents=True, exist_ok=True)
@@ -248,7 +315,7 @@ def merge_chapters(
         ep_video = series_root / "03_episodes" / f"ep_{ch_num:03d}" / "film.mp4"
         if not ep_video.exists():
             raise SystemExit(f"Missing rendered chapter video: {ep_video}")
-        _, ch_title = chapter_title_from_series(series_root, ch_num)
+        _, ch_title = chapter_title_from_series(series_root, ch_num, lang=resolved_lang)
 
         if idx > 0:
             card_jpg = work_dir / f"intertitle_ch{ch_num:03d}.jpg"
@@ -261,6 +328,7 @@ def merge_chapters(
                 width=width,
                 height=height,
                 dur=intertitle_dur,
+                lang=resolved_lang,
             )
             chapter_timestamps.append((ch_num, ch_title, cursor))
             segments.append(card_mp4)
@@ -318,6 +386,7 @@ def merge_chapters(
         thumb_16x9=t16 if t16.exists() else None,
         thumb_9x16=t9 if t9.exists() else None,
         next_episode=next_episode,
+        lang=resolved_lang,
     )
     pack_path.write_text(pack_md, encoding="utf-8")
 
@@ -342,6 +411,7 @@ def main() -> None:
     ap.add_argument("--episode-title", default="", help="Display title for the merged episode")
     ap.add_argument("--next-episode", default="", help="Teaser title for next episode in Outro")
     ap.add_argument("--aspect", default="16:9", choices=["16:9", "9:16"], help="Target video aspect (default 16:9)")
+    ap.add_argument("--lang", default=None, choices=["vi", "en"], help="Override series language (auto-detected from novel.json)")
     ap.add_argument("--prep-chapters", action="store_true", help="Configure each chapter's project.json for seamless bundling")
     ap.add_argument("--merge", action="store_true", help="Concatenate rendered chapter videos with Chapter Intertitle Cards")
     ap.add_argument("--intertitle-preview", type=int, default=0, help="Render a single preview intertitle card for chapter N")
@@ -358,7 +428,7 @@ def main() -> None:
         work = series_root / "04_exports" / ".preview"
         jpg = work / f"intertitle_ch{args.intertitle_preview:03d}.jpg"
         mp4 = work / f"intertitle_ch{args.intertitle_preview:03d}.mp4"
-        render_intertitle_clip(series_root=series_root, ch_num=args.intertitle_preview, out_mp4=mp4, out_jpg=jpg, width=w, height=h)
+        render_intertitle_clip(series_root=series_root, ch_num=args.intertitle_preview, out_mp4=mp4, out_jpg=jpg, width=w, height=h, lang=args.lang)
         print(json.dumps({"ok": True, "preview_jpg": str(jpg), "preview_mp4": str(mp4)}, ensure_ascii=False, indent=2))
         return
 
@@ -370,6 +440,7 @@ def main() -> None:
             episode_title=args.episode_title,
             next_episode=args.next_episode,
             aspect=args.aspect,
+            lang=args.lang,
         )
         print(json.dumps({"ok": True, "prepped": [str(p) for p in updated]}, ensure_ascii=False, indent=2))
 
@@ -384,6 +455,7 @@ def main() -> None:
             next_episode=args.next_episode,
             out_path=out_path,
             aspect=args.aspect,
+            lang=args.lang,
         )
         print(json.dumps(res, ensure_ascii=False, indent=2))
 

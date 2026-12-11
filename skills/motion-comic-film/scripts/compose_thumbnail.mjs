@@ -39,7 +39,7 @@ const logoUri = toDataUri(spec.logoPath);
 const accent = spec.accentColor || '#c82622';
 const gold = spec.goldColor || '#e5c17b';
 const channelName = esc(spec.channelName || '');
-const episodeBadge = esc(spec.episodeBadge || 'TẬP 01');
+const episodeBadge = spec.episodeBadge === undefined ? 'TẬP 01' : esc(spec.episodeBadge);
 const seriesTitle = esc(spec.seriesTitle || '');
 const hookLines = String(spec.hook || '').split('\n').map(l => l.trim()).filter(Boolean);
 const hookHtml = hookLines.map(l => `<span class="hook-line">${esc(l)}</span>`).join('');
@@ -111,7 +111,7 @@ const html16x9 = `<!doctype html><html><head><meta charset="utf-8"><style>
   <div class="border-frame"></div>
   ${(logoUri || channelName) ? `<div class="brand">${logoUri ? `<img src="${logoUri}">` : ''}<div class="brand-text">${channelName}</div></div>` : ''}
   <div class="content">
-    <div class="ep-badge">${episodeBadge}</div>
+    ${episodeBadge ? `<div class="ep-badge">${episodeBadge}</div>` : ''}
     <div class="hook">${hookHtml}</div>
     <div class="divider"><div class="diamond"></div><span></span></div>
     <div class="series">${seriesTitle}</div>
@@ -186,7 +186,7 @@ const html9x16 = `<!doctype html><html><head><meta charset="utf-8"><style>
   <div class="border-frame"></div>
   <div class="top-bar">
     <div class="brand">${logoUri ? `<img src="${logoUri}">` : ''}<div class="brand-text">${channelName}</div></div>
-    <div class="ep-badge">${episodeBadge}</div>
+    ${episodeBadge ? `<div class="ep-badge">${episodeBadge}</div>` : ''}
   </div>
   <div class="lower-block">
     <div class="series">${seriesTitle}</div>

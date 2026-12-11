@@ -29,6 +29,30 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from layout import EpisodePaths, resolve_episode
 
 STAGE_RE = re.compile(r"^([a-z0-9_]+)__stage(\d+)(?:_[a-z0-9_]+)?$", re.IGNORECASE)
+VIETNAMESE_DIACRITIC_RE = re.compile(
+    r"[ăâđêôơưĂÂĐÊÔƠƯàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ"
+    r"ÀÁẢÃẠẰẮẲẴẶẦẤẨẪẬÈÉẺẼẸỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌỒỐỔỖỘỜỚỞỠỢÙÚỦŨỤỪỨỬỮỰỲÝỶỸỴ]"
+)
+
+
+def _detect_language(E: EpisodePaths) -> str:
+    if E.project_json.exists():
+        try:
+            proj = json.loads(E.project_json.read_text(encoding="utf-8"))
+            lang = str(proj.get("language", "")).strip().lower()
+            if lang in ("vi", "en"):
+                return lang
+        except Exception:
+            pass
+    if E.novel_dir and (E.novel_dir / "novel.json").exists():
+        try:
+            novel = json.loads((E.novel_dir / "novel.json").read_text(encoding="utf-8"))
+            lang = str(novel.get("language", "")).strip().lower()
+            if lang in ("vi", "en"):
+                return lang
+        except Exception:
+            pass
+    return "vi"
 
 
 def _slugify(text: str) -> str:
@@ -106,6 +130,7 @@ def validate_episode(
     check_media: bool = False,
 ) -> Dict[str, Any]:
     E = resolve_episode(ep_dir)
+    lang = _detect_language(E)
     errors: List[Dict[str, Any]] = []
     warnings: List[Dict[str, Any]] = []
 
@@ -135,11 +160,83 @@ def validate_episode(
             line_ids.add(lid)
             if not str(l.get("text", "")).strip():
                 err("EMPTY_LINE_TEXT", f"Line '{lid}' has empty text", line=lid)
+            elif lang == "en":
+                ltxt = str(l.get("text", ""))
+                if VIETNAMESE_DIACRITIC_RE.search(ltxt):
+                    err(
+                        "VIETNAMESE_LEAK_IN_EN_LINE",
+                        f"English episode line '{lid}' contains Vietnamese diacritics: {ltxt[:80]}",
+                        line=lid,
+                    )
+                if len(ltxt) > 280:
+                    warn(
+                        "LONG_EN_LINE_FOR_TTS",
+                        f"English line '{lid}' is {len(ltxt)} chars (>280); split for cleaner TTS pacing and subtitles.",
+                        line=lid,
+                    )
             spk = l.get("speaker")
             if voice_mode != "single" and spk and mapped_speakers and spk not in mapped_speakers:
                 warn("UNMAPPED_SPEAKER", f"Line '{lid}' speaker '{spk}' is not configured in {E.voices_json.name}", line=lid, speaker=spk)
             if check_media and not _has_voice(E.voice_dir, lid):
                 err("MISSING_VOICE", f"Missing voice audio for line '{lid}' in {E.voice_dir}", line=lid)
+
+        # English TTS voice & metadata sanity checks
+        if lang == "en":
+            speakers_cfg = voices_cfg.get("speakers") or {}
+            for spk_key, scfg in speakers_cfg.items():
+                if not isinstance(scfg, dict):
+                    continue
+                edge_v = str(scfg.get("edge_voice", ""))
+                if edge_v.lower().startswith("vi-vn"):
+                    err(
+                        "TTS_VOICE_LANG_MISMATCH",
+                        f"English episode speaker '{spk_key}' uses Vietnamese Edge voice '{edge_v}'. Set an 'en-*' voice.",
+                        speaker=spk_key,
+                    )
+                elif scfg.get("vieneu_voice") and not any(
+                    scfg.get(k) for k in ("edge_voice", "qwen_prompt", "macos_voice")
+                ):
+                    err(
+                        "TTS_VOICE_LANG_MISMATCH",
+                        f"English episode speaker '{spk_key}' only configures Vietnamese VieNeu voice '{scfg.get('vieneu_voice')}'.",
+                        speaker=spk_key,
+                    )
+
+            if E.project_json.exists():
+                try:
+                    proj_data = json.loads(E.project_json.read_text(encoding="utf-8"))
+                    meta_fields: List[Tuple[str, str]] = [
+                        ("title", str(proj_data.get("title", ""))),
+                        ("nextEpisode", str(proj_data.get("nextEpisode", ""))),
+                    ]
+                    for idx_ec, ec in enumerate(proj_data.get("endCard") or []):
+                        meta_fields.append((f"endCard[{idx_ec}]", str(ec)))
+                    for sk, sv in (proj_data.get("speakerLabels") or {}).items():
+                        meta_fields.append((f"speakerLabels.{sk}", str(sv)))
+                    for fname, fval in meta_fields:
+                        if fval and (VIETNAMESE_DIACRITIC_RE.search(fval) or re.search(r"\b(TẬP|CHƯƠNG|HẾT TẬP)\b", fval, re.IGNORECASE)):
+                            err(
+                                "VIETNAMESE_LEAK_IN_EN_META",
+                                f"English project.json field '{fname}' contains Vietnamese text: {fval!r}",
+                                field=fname,
+                            )
+                except Exception:
+                    pass
+
+            thumb_cfg_path = E.script_dir / "thumbnails.json"
+            if thumb_cfg_path.exists():
+                try:
+                    tdata = json.loads(thumb_cfg_path.read_text(encoding="utf-8"))
+                    for tkey in ("hook", "episodeBadge", "subtitle", "seriesTitle"):
+                        tval = str(tdata.get(tkey, ""))
+                        if tval and (VIETNAMESE_DIACRITIC_RE.search(tval) or re.search(r"\b(TẬP|CHƯƠNG)\b", tval, re.IGNORECASE)):
+                            err(
+                                "VIETNAMESE_LEAK_IN_EN_THUMBNAIL",
+                                f"English thumbnails.json field '{tkey}' contains Vietnamese text: {tval!r}",
+                                field=tkey,
+                            )
+                except Exception:
+                    pass
 
     # 2. shots.json schema validation
     shots: List[Dict[str, Any]] = []
@@ -214,7 +311,7 @@ def validate_episode(
             scene_ascii = _slugify(scene_low).replace("_", " ")
             refs = ps.get("refs") or []
             is_flashback = bool(ps.get("flashback") or ps.get("allow_stage_revert")) or any(
-                k in scene_low for k in ("flashback", "hồi ức", "mười năm trước", "memory")
+                k in scene_low for k in ("flashback", "hồi ức", "mười năm trước", "years ago", "years earlier", "memory", "remembered")
             )
 
             resolved_stems: Dict[str, set[str]] = {"refs": set(), "locations": set(), "props": set()}
@@ -300,6 +397,7 @@ def validate_episode(
     return {
         "ok": len(errors) == 0,
         "episode": str(E.root),
+        "language": lang,
         "tiered": E.is_tiered,
         "counts": {
             "lines": len(lines),

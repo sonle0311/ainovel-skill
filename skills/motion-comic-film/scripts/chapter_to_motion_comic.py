@@ -39,7 +39,11 @@ def read_json(path: Path, default: Any = None) -> Any:
 QUOTE_OPEN_RE = re.compile(r'[“"«]')
 QUOTE_CLOSE_RE = re.compile(r'[”"»]')
 QUOTED_SPAN_RE = re.compile(r'“[^”]*”|"[^"]*"|«[^»]*»')
-KIEM_LINH_CUE_RE = re.compile(r'(kiếm linh|giọng nói cổ xưa|vang thẳng vào thức hải|giọng khàn cổ xưa)', re.IGNORECASE)
+KIEM_LINH_CUE_RE = re.compile(
+    r"(kiếm linh|giọng nói cổ xưa|vang thẳng vào thức hải|giọng khàn cổ xưa|"
+    r"sword spirit|ancient voice|echoed (?:straight )?(?:into|inside|through) (?:his|her|their) (?:mind|skull|sea of consciousness))",
+    re.IGNORECASE,
+)
 
 
 def _strip_quoted_text(text: str) -> tuple[str, str]:
@@ -86,15 +90,22 @@ def _match_char_in_text(
     low = zone.lower()
     if KIEM_LINH_CUE_RE.search(low):
         return "kiem_linh"
-    # Filter out object/meta phrases like "của Lăng Uyên", "nhìn Lục Trầm", "vào ngực Thẩm Tịch", "bỏ hẳn hai chữ sư tôn"
+    # Filter out object/meta phrases (Vietnamese & English) so addressed targets are not mistaken for the speaker
     cleaned = re.sub(
         r"\b(nhìn\s+thẳng\s+vào|ngước\s+nhìn|nhìn|về\s+phía|trước\s+mặt|bên\s+cạnh|trên\s+tóc|"
         r"vào\s+ngực|vào\s+người|vào\s+mặt|đập\s+thẳng\s+vào|bỏ\s+hẳn|hai\s+chữ|của|cho|tới|với)\s+[^,.;:!?]+",
         " ",
         low,
     )
-    named = [(a, s) for a, s in char_map if a not in ("nàng", "y", "hắn")]
-    pronouns = [(a, s) for a, s in char_map if a in ("nàng", "y", "hắn")] if allow_pronouns else []
+    cleaned = re.sub(
+        r"\b(?:glared\s+at|stared\s+at|looked\s+at|turned\s+to|pointed\s+at|stepped\s+toward|stepped\s+towards|"
+        r"at|to|toward|towards|from|against|behind|beside|past|before|of)\s+(?:[a-z]+\s+){0,2}[a-z]+",
+        " ",
+        cleaned,
+    )
+    pronoun_set = {"nàng", "y", "hắn", "she", "he"}
+    named = [(a, s) for a, s in char_map if a not in pronoun_set]
+    pronouns = [(a, s) for a, s in char_map if a in pronoun_set] if allow_pronouns else []
 
     def _scan(text_to_scan: str, entries: List[tuple]) -> str | None:
         best_pos = -1 if pick_last else 10**9
@@ -141,8 +152,8 @@ def _build_speaker_tables(characters: Dict[str, Any] | None) -> tuple[List[tuple
             al_clean = str(al).strip().lower()
             if al_clean and len(al_clean) >= 3:
                 alias_map.append((al_clean, slug))
-        desc = f"{c.get('desire', '')} {c.get('flaw', '')} {c.get('voice_signature', '')}".lower()
-        if any(k in desc for k in ("nàng", "cô nương", "sư muội", "vị hôn thê", "nữ")):
+        desc = f"{c.get('desire', '')} {c.get('flaw', '')} {c.get('voice_signature', '')} {c.get('gender', '')}".lower()
+        if any(k in desc for k in ("nàng", "cô nương", "sư muội", "vị hôn thê", "nữ", "female", "woman", "girl", "lady", "sister", "daughter", "she ", " her ")):
             female_slugs.add(slug)
 
     alias_map.sort(key=lambda x: len(x[0]), reverse=True)
@@ -165,9 +176,13 @@ def _build_speaker_tables(characters: Dict[str, Any] | None) -> tuple[List[tuple
     self_pronoun_map.sort(key=lambda x: len(x[0]), reverse=True)
 
     if len(female_slugs) == 1:
-        alias_map.append(("nàng", next(iter(female_slugs))))
+        only_female = next(iter(female_slugs))
+        alias_map.append(("nàng", only_female))
+        alias_map.append(("she", only_female))
     if protagonist_slug:
         alias_map.append(("y", protagonist_slug))
+        if protagonist_slug not in female_slugs:
+            alias_map.append(("he", protagonist_slug))
 
     return alias_map, self_pronoun_map, slug_to_label
 
@@ -199,7 +214,7 @@ def detect_speaker(
             continue
         head = seg_low.split(",", 1)[0].strip()
         for alias_lower, slug in char_map:
-            if alias_lower not in ("nàng", "y", "hắn") and (head == alias_lower or head.startswith(alias_lower + " ")):
+            if alias_lower not in ("nàng", "y", "hắn", "she", "he") and (head == alias_lower or head.startswith(alias_lower + " ")):
                 vocative_slugs.add(slug)
 
     non_voc_map = [(a, s) for a, s in char_map if s not in vocative_slugs] or char_map
@@ -230,10 +245,13 @@ def detect_speaker(
     if not outside_cur and next_text:
         outside_next, _ = _strip_quoted_text(next_text)
         if outside_next and not any(q in next_text for q in ('"', "“", "”", "«")):
-            is_voice_next = bool(re.match(r"^(tiếng\s+\w+|giọng(\s+nói)?|lời\s+\w+)", outside_next, re.IGNORECASE))
+            is_voice_next = bool(
+                re.match(r"^(tiếng\s+\w+|giọng(\s+nói)?|lời\s+\w+|the\s+voice\s+of|a\s+voice\b)", outside_next, re.IGNORECASE)
+                or re.search(r"['’]s\s+(?:voice|whisper|snarl|roar|tone)\b", outside_next, re.IGNORECASE)
+            )
             if is_voice_next:
                 for alias_lower, slug in non_voc_map:
-                    if alias_lower not in ("nàng", "y", "hắn") and re.search(rf"(?<!\w){re.escape(alias_lower)}(?!\w)", outside_next.lower()):
+                    if alias_lower not in ("nàng", "y", "hắn", "she", "he") and re.search(rf"(?<!\w){re.escape(alias_lower)}(?!\w)", outside_next.lower()):
                         return slug
             spk_next = _match_char_in_text(outside_next, non_voc_map, pick_last=False, allow_pronouns=False)
             if spk_next:
@@ -499,16 +517,21 @@ def main() -> None:
         fonts_dst.write_text("/* optional: @font-face rules for project.json \"font\" and \"titleFont\" */\n", encoding="utf-8")
 
     # Project config -> script/project.json
+    lang = str(novel.get("language", "vi")).strip().lower()
+    is_vi = lang == "vi"
     _, _, speaker_labels = _build_speaker_tables(characters)
-    speaker_labels.setdefault("kiem_linh", "KIẾM LINH")
+    if is_vi:
+        speaker_labels.setdefault("kiem_linh", "KIẾM LINH")
+    else:
+        speaker_labels.setdefault("kiem_linh", "ANCIENT VOICE")
     size = [1080, 1920] if args.aspect == "9:16" else [1920, 1080]
-    ch_title = ch_sum.get("title") or f"Chapter {args.chapter}"
+    ch_title = ch_sum.get("title") or (f"Chương {args.chapter}" if is_vi else f"Chapter {args.chapter}")
     film_title = f"{novel.get('title', 'UNTITLED')} — {ch_title}"
     proj_cfg = {
         "title": film_title,
         "size": size,
         "aspect": args.aspect,
-        "language": novel.get("language", "vi"),
+        "language": lang,
         "source_novel": str(novel_root),
         "source_chapter": args.chapter,
         "endCard": [novel.get("title", "AI Novel Studio"), ch_title],
@@ -584,15 +607,23 @@ def main() -> None:
     if args.force or not shots_path.exists():
         shots_path.write_text(json.dumps(shots_timeline, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
-    # Shared voices.json -> 02_cast/voices.json (Single cohesive VieNeu-TTS narrator default; opt into multi-voice via voice_mode: "multi")
+    # Shared voices.json -> 02_cast/voices.json (language-aware single cohesive narrator default; opt into multi-voice via voice_mode: "multi")
     voices_path = cast_dir / "voices.json"
     if args.force or not voices_path.exists():
-        is_vi = novel.get("language", "vi") == "vi"
         voices_default = {
             "voice_mode": "single",
             "default_speaker": "narrator",
             "speakers": {
-                "narrator": {"vieneu_voice": "Ngọc Huyền"} if is_vi else {"qwen_prompt": "Calm atmospheric storyteller"},
+                "narrator": (
+                    {"vieneu_voice": "Ngọc Huyền", "edge_voice": "vi-VN-NamMinhNeural"}
+                    if is_vi
+                    else {
+                        "edge_voice": "en-US-AndrewMultilingualNeural",
+                        "edge_rate": "-4%",
+                        "qwen_prompt": "Deep calm atmospheric dark fantasy storyteller",
+                        "macos_voice": "Daniel",
+                    }
+                ),
             },
         }
         voices_path.write_text(json.dumps(voices_default, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

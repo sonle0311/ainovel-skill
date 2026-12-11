@@ -571,5 +571,97 @@ class TestChapterAndArcLifecycle(_EngineTestBase):
             self.assertEqual(adv["route"]["chapter"], 2)
 
 
+class TestEnglishProseChecker(_EngineTestBase):
+    def _init_en_project(self, td: str) -> Path:
+        proj = Path(td) / "en_dark_fantasy"
+        res = run_engine(
+            "init",
+            str(proj),
+            "--title",
+            "Ashblade Oath",
+            "--premise",
+            "A stripped sword prodigy survives the abyss and climbs back for vengeance.",
+            "--lang",
+            "en",
+            "--genre",
+            "Dark Progression Fantasy",
+            "--target-chapters",
+            "4",
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        (proj / "world.json").write_text(
+            json.dumps({"logline": "x", "setting_summary": "A grimdark realm of shattered sword sects."}),
+            encoding="utf-8",
+        )
+        (proj / "characters.json").write_text(
+            json.dumps({"characters": [{"name": "Kael", "role": "protagonist"}], "relationships": []}),
+            encoding="utf-8",
+        )
+        (proj / "outline.json").write_text(
+            json.dumps({
+                "compass": {"central_conflict": "Revenge", "theme": "Cost of power"},
+                "volumes": [{
+                    "volume": 1,
+                    "title": "Volume 1",
+                    "arcs": [{
+                        "arc": 1,
+                        "title": "The Pit",
+                        "chapter_range": [1, 2],
+                        "chapters": [{"chapter": 1, "title": "Broken Core", "characters": ["Kael"]}],
+                    }],
+                }],
+            }),
+            encoding="utf-8",
+        )
+        return proj
+
+    def test_check_prose_passes_clean_english_and_flags_vietnamese_leak_and_slop(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            proj = self._init_en_project(td)
+            clean_draft = proj / "drafts" / "ch_001_clean.md"
+            clean_draft.write_text(
+                "# Chapter 1: Broken Core\n\n"
+                "Rain hammered the basalt steps. Kael gripped the cracked hilt until blood slicked his palm.\n\n"
+                '"Drop the sword," Vance said.\n',
+                encoding="utf-8",
+            )
+            res_ok = run_engine("check-prose", str(proj), "--file", str(clean_draft), "--strict")
+            self.assertEqual(res_ok.returncode, 0, res_ok.stdout + res_ok.stderr)
+            out_ok = json.loads(res_ok.stdout)
+            self.assertTrue(out_ok["ok"])
+            self.assertEqual(out_ok["ai_slop_hits"], [])
+            self.assertEqual(out_ok["vietnamese_leaks"], [])
+
+            bad_draft = proj / "drafts" / "ch_001_bad.md"
+            bad_draft.write_text(
+                "# Chapter 1: Broken Core\n\n"
+                "A shiver ran down his spine in the palpable tension of the ethereal tapestry.\n\n"
+                "Kael whispered: \"Chén trà này có độc.\"\n\n"
+                "\"Unclosed quote line.\n",
+                encoding="utf-8",
+            )
+            res_bad = run_engine("check-prose", str(proj), "--file", str(bad_draft))
+            self.assertNotEqual(res_bad.returncode, 0)
+            out_bad = json.loads(res_bad.stdout)
+            self.assertFalse(out_bad["ok"])
+            self.assertTrue(out_bad["vietnamese_leaks"])
+            self.assertGreaterEqual(len(out_bad["ai_slop_hits"]), 3)
+            self.assertTrue(out_bad["unbalanced_quote_lines"])
+
+            # commit-chapter automatically attaches english_quality report for lang=en
+            sum_file = proj / "drafts" / "ch_001_summary.json"
+            sum_file.write_text(
+                json.dumps({"chapter": 1, "title": "Broken Core", "summary": "Kael survives.", "characters_present": ["Kael"]}),
+                encoding="utf-8",
+            )
+            res_commit = run_engine(
+                "commit-chapter", str(proj), "--chapter", "1", "--file", str(bad_draft), "--summary-json", str(sum_file)
+            )
+            self.assertEqual(res_commit.returncode, 0, res_commit.stderr)
+            committed = json.loads(res_commit.stdout)
+            self.assertIn("english_quality", committed)
+            self.assertFalse(committed["english_quality"]["ok"])
+
+
 if __name__ == "__main__":
     unittest.main()

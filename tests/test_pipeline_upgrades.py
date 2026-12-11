@@ -21,6 +21,7 @@ import chapter_to_motion_comic as cmc
 import make_thumbnails as mt
 import merge_episodes as me
 import mix
+import tts_generate as tg
 import validate_episode as ve
 
 
@@ -66,6 +67,33 @@ class TestSpeakerAttribution(unittest.TestCase):
         self.assertEqual(by_substr("Vậy vì cớ gì ngươi bán bản đồ"), "lang_uyen")
         self.assertEqual(by_substr("Đủ rồi!"), "lang_uyen")
         self.assertEqual(by_substr("Giao kèo không"), "kiem_linh")
+
+    def test_english_dialogue_attribution(self):
+        en_chars = {
+            "characters": [
+                {"name": "Kael Vance", "aliases": ["Kael"], "role": "protagonist", "desire": "Reclaim his shattered core"},
+                {"name": "Lord Malakor", "aliases": ["Malakor", "High Elder"], "role": "antagonist", "desire": "Rule the citadel"},
+                {"name": "Lyra Shade", "aliases": ["Lyra"], "role": "deuteragonist", "desire": "She wants to protect her sister"},
+            ]
+        }
+        prose = (
+            "# Chapter 1: The Pit\n\n"
+            "Kael glared at Malakor: \"You stole everything I built.\"\n\n"
+            "\"You were too weak to keep it,\" Malakor sneered.\n\n"
+            "\"Hold the gate,\" she whispered, pulling the dagger free.\n\n"
+            "\"Enough!\"\n\n"
+            "Malakor's voice cracked across the courtyard.\n\n"
+            "An ancient voice echoed inside his skull:\n\n"
+            "\"Swear the blood oath, boy.\"\n"
+        )
+        lines = cmc.split_prose_to_lines(prose, characters=en_chars, mode="full")
+        by_substr = lambda sub: next(l["speaker"] for l in lines if sub in l["text"])
+
+        self.assertEqual(by_substr("You stole everything"), "kael_vance")
+        self.assertEqual(by_substr("You were too weak"), "lord_malakor")
+        self.assertEqual(by_substr("Hold the gate"), "lyra_shade")
+        self.assertEqual(by_substr("Enough!"), "lord_malakor")
+        self.assertEqual(by_substr("Swear the blood oath"), "kiem_linh")
 
 
 class TestValidateEpisode(unittest.TestCase):
@@ -307,6 +335,91 @@ class TestMultiChapterMerger(unittest.TestCase):
         self.assertIn("00:00 Chương 1: Chén Trà Mưa Đêm", md)
         self.assertIn("07:18 Chương 2: Khế Ước Dưới Mộ Kiếm", md)
         self.assertIn("#LinhHoaCac", md)
+
+    def test_english_merger_thumbnails_validation_and_tts(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "01_novel").mkdir(parents=True)
+            (root / "01_novel" / "novel.json").write_text(
+                json.dumps({"title": "Ashblade Oath", "language": "en"}),
+                encoding="utf-8",
+            )
+            (root / "02_cast" / "refs").mkdir(parents=True)
+            (root / "02_cast" / "refs" / "kael.jpg").write_bytes(b"\xff\xd8\xff\xe0fake")
+            (root / "02_cast" / "voices.json").write_text(
+                json.dumps({"voice_mode": "single", "default_speaker": "narrator", "speakers": {"narrator": {"edge_voice": "vi-VN-NamMinhNeural"}}}),
+                encoding="utf-8",
+            )
+            ep = root / "03_episodes" / "ep_001"
+            (ep / "script").mkdir(parents=True)
+            (ep / "media" / "img").mkdir(parents=True)
+            (ep / "media" / "voice").mkdir(parents=True)
+            (ep / "script" / "project.json").write_text(
+                json.dumps({"title": "Ashblade Oath — Broken Core", "language": "en", "source_chapter": 1}),
+                encoding="utf-8",
+            )
+            (ep / "script" / "lines.json").write_text(
+                json.dumps([
+                    {"id": "001", "speaker": "narrator", "text": "Rain fell over the ruined keep."},
+                    {"id": "002", "speaker": "narrator", "text": "Lẫn tiếng Việt vào tập tiếng Anh."},
+                ]),
+                encoding="utf-8",
+            )
+            (ep / "script" / "shots.json").write_text(
+                json.dumps([{"img": "s01", "line": "001"}]),
+                encoding="utf-8",
+            )
+            (ep / "script" / "prompts.json").write_text(json.dumps({"shots": []}), encoding="utf-8")
+
+            # Validator catches Vietnamese leak and Vietnamese TTS voice mismatch on English episode
+            rep = ve.validate_episode(ep)
+            self.assertEqual(rep["language"], "en")
+            self.assertFalse(rep["ok"])
+            codes = {e["code"] for e in rep["errors"]}
+            self.assertIn("VIETNAMESE_LEAK_IN_EN_LINE", codes)
+            self.assertIn("TTS_VOICE_LANG_MISMATCH", codes)
+
+            # English thumbnails default to EP 01 and support omitting badge
+            E = mt.resolve_episode(ep)
+            meta_en, jobs_en = mt.build_thumbnail_jobs(E, hook="STRIPPED OF\nHIS CORE!", refs=["refs/kael.jpg"])
+            self.assertEqual(meta_en["episodeBadge"], "EP 01")
+            self.assertIn("dark progression fantasy", jobs_en[0]["prompt"].lower())
+            meta_nobadge, _ = mt.build_thumbnail_jobs(E, hook="HE STOLE\nA GOD'S BLADE", episode_badge="", refs=["refs/kael.jpg"])
+            self.assertEqual(meta_nobadge["episodeBadge"], "")
+
+            # English prep_chapters & upload pack
+            me.prep_chapters_for_bundle(root, [1], episode_num=1, episode_title="Cast Out to Die, He Claimed a Forbidden Blade", aspect="16:9")
+            p1 = json.loads((ep / "script" / "project.json").read_text(encoding="utf-8"))
+            self.assertEqual(p1["endCard"][0], "END OF EPISODE 01")
+            md_en = me.build_upload_pack_markdown(
+                series_title="Ashblade Oath",
+                channel_name="Obsidian Ink Tales",
+                handle="@obsidianinktales",
+                episode_num=1,
+                episode_title="Cast Out to Die, He Claimed a Forbidden Blade",
+                chapters=[(1, "Broken Core", 0.0), (2, "The Abyss Pact", 615.0)],
+                total_dur=1920.0,
+                video_path=Path("YT_EP01_16x9.mp4"),
+                thumb_16x9=Path("thumb_16x9.jpg"),
+                thumb_9x16=None,
+                next_episode="Episode 02 — Return to the Citadel",
+                lang="en",
+            )
+            self.assertIn("00:00 Chapter 1: Broken Core", md_en)
+            self.assertIn("10:15 Chapter 2: The Abyss Pact", md_en)
+            self.assertIn("#DarkFantasy #ProgressionFantasy", md_en)
+
+            # English auto TTS skips Vietnamese-only VieNeu provider
+            orig_has_mod = tg.has_module
+            orig_which = tg.shutil.which
+            try:
+                tg.has_module = lambda name: name in ("vieneu", "edge_tts")
+                tg.shutil.which = lambda name: None
+                self.assertEqual(tg.detect_provider("auto", None, lang="vi"), "vieneu")
+                self.assertEqual(tg.detect_provider("auto", None, lang="en"), "edge")
+            finally:
+                tg.has_module = orig_has_mod
+                tg.shutil.which = orig_which
 
 
 if __name__ == "__main__":
