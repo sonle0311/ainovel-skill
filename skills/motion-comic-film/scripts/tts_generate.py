@@ -7,10 +7,11 @@ Reads `<project>/lines.json` (optional `"speaker"` key per line) and optional
 silence-trimmed) ready for `timeline.py`.
 
 Supported providers (`--provider`):
-  - auto       : Picks best available: vieneu -> qwen3-mlx -> edge -> macos
-  - vieneu     : VieNeu-TTS (pnnbao97/VieNeu-TTS) local Python SDK or HTTP server
+  - auto       : Picks best available (VI: vieneu -> qwen3-mlx -> edge -> macos; EN: kokoro -> qwen3-mlx -> edge -> macos)
+  - vieneu     : VieNeu-TTS (pnnbao97/VieNeu-TTS) local Python SDK or HTTP server (Vietnamese)
+  - kokoro     : Kokoro-82M ONNX (`kokoro-onnx`) fast offline CPU/GPU English storytelling TTS
   - qwen3-mlx  : Qwen3-TTS Apple Silicon MLX (kapi2800/qwen3-tts-apple-silicon) or HTTP server
-  - edge       : Microsoft Neural TTS via `edge-tts` (vi-VN-NamMinhNeural / HoaiMyNeural)
+  - edge       : Microsoft Neural TTS via `edge-tts` (vi-VN / en-US / en-GB Neural voices)
   - macos      : Built-in macOS `say` (offline zero-deps) + ffmpeg per-speaker pitch/tempo shaping
 
 Example `<project>/voices.json`:
@@ -78,21 +79,54 @@ def detect_episode_language(E: Any, explicit: Optional[str] = None) -> str:
     return "vi"
 
 
+def find_kokoro_models() -> Optional[tuple[Path, Path]]:
+    """Locate Kokoro-82M ONNX model + voices bundle from KOKORO_MODEL_DIR or ~/.local/share/ainovel-tts/kokoro."""
+    import os
+    roots = []
+    if os.environ.get("KOKORO_MODEL_DIR"):
+        roots.append(Path(os.environ["KOKORO_MODEL_DIR"]).expanduser())
+    roots.append(Path.home() / ".local/share/ainovel-tts/kokoro")
+    for root in roots:
+        if not root.is_dir():
+            continue
+        voices = root / "voices-v1.0.bin"
+        if not voices.exists():
+            continue
+        for model_name in ("kokoro-v1.0.onnx", "kokoro-v1.0.fp16.onnx", "kokoro-v1.0.int8.onnx"):
+            model = root / model_name
+            if model.exists():
+                return model, voices
+    return None
+
+
+def kokoro_lang_for_voice(voice: str, explicit: Optional[str] = None) -> str:
+    if explicit and explicit.strip():
+        return explicit.strip().lower()
+    primary = voice.split("+", 1)[0].split(":", 1)[0].strip().lower()
+    if primary.startswith(("bm_", "bf_")):
+        return "en-gb"
+    if primary.startswith(("am_", "af_")):
+        return "en-us"
+    return "en-us"
+
+
 def detect_provider(preferred: str, api_url: Optional[str], lang: str = "vi") -> str:
     if preferred != "auto":
         return preferred
     if api_url:
         return "vieneu" if lang == "vi" else "qwen3-mlx"
-    # VieNeu-TTS is Vietnamese-focused; for English episodes prefer Qwen3-MLX -> Edge Neural -> macOS
+    # VieNeu-TTS is Vietnamese-focused; for English episodes prefer Kokoro-82M -> Qwen3-MLX -> Edge Neural -> macOS
     if lang == "vi" and (has_module("vieneu") or find_vieneu_python() is not None):
         return "vieneu"
+    if lang == "en" and has_module("kokoro_onnx") and find_kokoro_models() is not None:
+        return "kokoro"
     if has_module("mlx_audio") or has_module("qwen_tts"):
         return "qwen3-mlx"
     if shutil.which("edge-tts") or has_module("edge_tts"):
         return "edge"
     if shutil.which("say"):
         return "macos"
-    raise SystemExit("No TTS provider available. Install `edge-tts` (EN/VI), `vieneu` (VI), or `qwen3-tts-apple-silicon`.")
+    raise SystemExit("No TTS provider available. Install `kokoro-onnx` (EN), `edge-tts` (EN/VI), `vieneu` (VI), or `qwen3-tts-apple-silicon`.")
 
 
 def normalize_wav(src: Path, dst: Path, pitch_semitones: float = 0.0, reverb: bool = False) -> None:
@@ -158,6 +192,60 @@ def synth_vieneu(text: str, out_raw: Path, spk_cfg: Dict[str, Any], api_url: Opt
     tts.save(audio, str(out_raw))
 
 
+def synth_kokoro(text: str, out_raw: Path, spk_cfg: Dict[str, Any]) -> None:
+    models = find_kokoro_models()
+    if models is None:
+        raise SystemExit(
+            "Kokoro ONNX model files not found. Download kokoro-v1.0.onnx + voices-v1.0.bin into "
+            "~/.local/share/ainovel-tts/kokoro/ (or set KOKORO_MODEL_DIR)."
+        )
+    model_path, voices_path = models
+    from kokoro_onnx import Kokoro  # type: ignore
+
+    tts = getattr(synth_kokoro, "_engine", None)
+    if tts is None:
+        tts = Kokoro(str(model_path), str(voices_path))
+        setattr(synth_kokoro, "_engine", tts)
+
+    voice_spec = str(spk_cfg.get("kokoro_voice") or "bm_george").strip()
+    speed = float(spk_cfg.get("kokoro_speed", 0.94))
+    klang = kokoro_lang_for_voice(voice_spec, spk_cfg.get("kokoro_lang"))
+
+    # Support optional weighted voice blending: e.g. "bm_george:0.65+am_onyx:0.35"
+    voice_arg: Any = voice_spec
+    if "+" in voice_spec:
+        parts = [p.strip() for p in voice_spec.split("+") if p.strip()]
+        blended = None
+        total_w = 0.0
+        for part in parts:
+            if ":" in part:
+                vname, w_str = part.split(":", 1)
+                w = float(w_str)
+            else:
+                vname, w = part, 1.0
+            vec = tts.get_voice_style(vname.strip())
+            blended = vec * w if blended is None else (blended + vec * w)
+            total_w += w
+        if blended is not None and total_w > 0:
+            voice_arg = blended / total_w
+
+    samples, sample_rate = tts.create(text, voice=voice_arg, speed=speed, lang=klang)
+    try:
+        import soundfile as sf  # type: ignore
+
+        sf.write(str(out_raw), samples, sample_rate)
+    except ImportError:
+        import wave
+        import numpy as np  # type: ignore
+
+        pcm = (np.clip(samples, -1.0, 1.0) * 32767.0).astype(np.int16)
+        with wave.open(str(out_raw), "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(int(sample_rate))
+            wf.writeframes(pcm.tobytes())
+
+
 def synth_qwen3_mlx(text: str, out_raw: Path, spk_cfg: Dict[str, Any], api_url: Optional[str]) -> None:
     if api_url:
         payload = json.dumps({
@@ -213,7 +301,7 @@ def synth_macos(text: str, out_raw: Path, spk_cfg: Dict[str, Any], lang: str = "
 def main() -> None:
     ap = argparse.ArgumentParser(description="Multi-provider TTS generator for motion-comic-film")
     ap.add_argument("project", help="Path to motion-comic project directory")
-    ap.add_argument("--provider", default="auto", choices=["auto", "vieneu", "qwen3-mlx", "edge", "macos"])
+    ap.add_argument("--provider", default="auto", choices=["auto", "vieneu", "kokoro", "qwen3-mlx", "edge", "macos"])
     ap.add_argument("--lang", default=None, choices=["vi", "en"], help="Override episode language (auto-detected from project.json / novel.json)")
     ap.add_argument("--api-url", default=None, help="Optional local HTTP endpoint for VieNeu-TTS or Qwen3-TTS server")
     ap.add_argument("--force", action="store_true", help="Regenerate existing voice/<id>.wav files")
@@ -264,6 +352,8 @@ def main() -> None:
 
         if provider == "vieneu":
             synth_vieneu(item["text"], raw, spk_cfg, args.api_url)
+        elif provider == "kokoro":
+            synth_kokoro(item["text"], raw, spk_cfg)
         elif provider == "qwen3-mlx":
             synth_qwen3_mlx(item["text"], raw, spk_cfg, args.api_url)
         elif provider == "edge":

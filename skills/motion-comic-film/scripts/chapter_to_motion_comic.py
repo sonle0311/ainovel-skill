@@ -618,6 +618,9 @@ def main() -> None:
                     {"vieneu_voice": "Ngọc Huyền", "edge_voice": "vi-VN-NamMinhNeural"}
                     if is_vi
                     else {
+                        "kokoro_voice": "bm_george",
+                        "kokoro_speed": 0.94,
+                        "kokoro_lang": "en-gb",
                         "edge_voice": "en-US-AndrewMultilingualNeural",
                         "edge_rate": "-4%",
                         "qwen_prompt": "Deep calm atmospheric dark fantasy storyteller",

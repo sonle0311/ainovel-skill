@@ -409,17 +409,28 @@ class TestMultiChapterMerger(unittest.TestCase):
             self.assertIn("10:15 Chapter 2: The Abyss Pact", md_en)
             self.assertIn("#DarkFantasy #ProgressionFantasy", md_en)
 
-            # English auto TTS skips Vietnamese-only VieNeu provider
+            # English auto TTS skips Vietnamese-only VieNeu provider and prefers Kokoro when available
             orig_has_mod = tg.has_module
             orig_which = tg.shutil.which
+            orig_kokoro_models = tg.find_kokoro_models
             try:
                 tg.has_module = lambda name: name in ("vieneu", "edge_tts")
                 tg.shutil.which = lambda name: None
+                tg.find_kokoro_models = lambda: None
                 self.assertEqual(tg.detect_provider("auto", None, lang="vi"), "vieneu")
                 self.assertEqual(tg.detect_provider("auto", None, lang="en"), "edge")
+
+                tg.has_module = lambda name: name in ("vieneu", "kokoro_onnx", "edge_tts")
+                tg.find_kokoro_models = lambda: (Path("kokoro-v1.0.onnx"), Path("voices-v1.0.bin"))
+                self.assertEqual(tg.detect_provider("auto", None, lang="en"), "kokoro")
+                self.assertEqual(tg.detect_provider("auto", None, lang="vi"), "vieneu")
+                self.assertEqual(tg.kokoro_lang_for_voice("bm_george"), "en-gb")
+                self.assertEqual(tg.kokoro_lang_for_voice("am_onyx"), "en-us")
+                self.assertEqual(tg.kokoro_lang_for_voice("bm_george:0.65+am_onyx:0.35"), "en-gb")
             finally:
                 tg.has_module = orig_has_mod
                 tg.shutil.which = orig_which
+                tg.find_kokoro_models = orig_kokoro_models
 
 
 if __name__ == "__main__":
