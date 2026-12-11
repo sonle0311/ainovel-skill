@@ -194,7 +194,7 @@ def validate_episode(
                         speaker=spk_key,
                     )
                 elif scfg.get("vieneu_voice") and not any(
-                    scfg.get(k) for k in ("kokoro_voice", "edge_voice", "qwen_prompt", "macos_voice")
+                    scfg.get(k) for k in ("kokoro_voice", "kitten_voice", "kitten_ref", "edge_voice", "qwen_prompt", "macos_voice")
                 ):
                     err(
                         "TTS_VOICE_LANG_MISMATCH",

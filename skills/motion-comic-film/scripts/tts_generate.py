@@ -7,9 +7,10 @@ Reads `<project>/lines.json` (optional `"speaker"` key per line) and optional
 silence-trimmed) ready for `timeline.py`.
 
 Supported providers (`--provider`):
-  - auto       : Picks best available (VI: vieneu -> qwen3-mlx -> edge -> macos; EN: kokoro -> qwen3-mlx -> edge -> macos)
+  - auto       : Picks best available (respects voices.json "provider"; VI: vieneu -> qwen3-mlx -> edge -> macos; EN: kokoro -> kitten -> qwen3-mlx -> edge -> macos)
   - vieneu     : VieNeu-TTS (pnnbao97/VieNeu-TTS) local Python SDK or HTTP server (Vietnamese)
-  - kokoro     : Kokoro-82M ONNX (`kokoro-onnx`) fast offline CPU/GPU English storytelling TTS
+  - kokoro     : Kokoro-82M ONNX (`kokoro-onnx`) fast offline CPU/GPU English storytelling TTS (~3x real-time on CPU)
+  - kitten     : Kitten-TTS 2 1.7B (`kitten_tts_cpp` fast C++ built-in/prepared voices + `kittenml` zero-shot cloning & emotion tags)
   - qwen3-mlx  : Qwen3-TTS Apple Silicon MLX (kapi2800/qwen3-tts-apple-silicon) or HTTP server
   - edge       : Microsoft Neural TTS via `edge-tts` (vi-VN / en-US / en-GB Neural voices)
   - macos      : Built-in macOS `say` (offline zero-deps) + ffmpeg per-speaker pitch/tempo shaping
@@ -79,6 +80,26 @@ def detect_episode_language(E: Any, explicit: Optional[str] = None) -> str:
     return "vi"
 
 
+def find_kitten_python() -> Optional[Path]:
+    import os
+    candidates = []
+    if os.environ.get("KITTEN_PYTHON"):
+        candidates.append(Path(os.environ["KITTEN_PYTHON"]).expanduser())
+    candidates.append(Path.home() / ".local/share/ainovel-tts/.venv-kitten/Scripts/python.exe")
+    candidates.append(Path.home() / ".local/share/ainovel-tts/.venv-kitten/bin/python")
+    for p in candidates:
+        if p.exists() and p.resolve() != Path(sys.executable).resolve():
+            return p
+    return None
+
+
+def kitten_cache_dir() -> Path:
+    import os
+    if os.environ.get("KITTEN_CACHE_DIR"):
+        return Path(os.environ["KITTEN_CACHE_DIR"]).expanduser()
+    return Path.home() / ".local/share/ainovel-tts/kitten-cache"
+
+
 def find_kokoro_models() -> Optional[tuple[Path, Path]]:
     """Locate Kokoro-82M ONNX model + voices bundle from KOKORO_MODEL_DIR or ~/.local/share/ainovel-tts/kokoro."""
     import os
@@ -115,18 +136,20 @@ def detect_provider(preferred: str, api_url: Optional[str], lang: str = "vi") ->
         return preferred
     if api_url:
         return "vieneu" if lang == "vi" else "qwen3-mlx"
-    # VieNeu-TTS is Vietnamese-focused; for English episodes prefer Kokoro-82M -> Qwen3-MLX -> Edge Neural -> macOS
+    # VieNeu-TTS is Vietnamese-focused; for English episodes prefer Kokoro-82M -> Kitten-TTS 2 -> Qwen3-MLX -> Edge Neural -> macOS
     if lang == "vi" and (has_module("vieneu") or find_vieneu_python() is not None):
         return "vieneu"
     if lang == "en" and has_module("kokoro_onnx") and find_kokoro_models() is not None:
         return "kokoro"
+    if lang == "en" and (has_module("kitten_tts_cpp") or has_module("kittenml") or find_kitten_python() is not None):
+        return "kitten"
     if has_module("mlx_audio") or has_module("qwen_tts"):
         return "qwen3-mlx"
     if shutil.which("edge-tts") or has_module("edge_tts"):
         return "edge"
     if shutil.which("say"):
         return "macos"
-    raise SystemExit("No TTS provider available. Install `kokoro-onnx` (EN), `edge-tts` (EN/VI), `vieneu` (VI), or `qwen3-tts-apple-silicon`.")
+    raise SystemExit("No TTS provider available. Install `kokoro-onnx` / `kittenml` (EN), `edge-tts` (EN/VI), `vieneu` (VI), or `qwen3-tts-apple-silicon`.")
 
 
 def normalize_wav(src: Path, dst: Path, pitch_semitones: float = 0.0, reverb: bool = False) -> None:
@@ -246,6 +269,86 @@ def synth_kokoro(text: str, out_raw: Path, spk_cfg: Dict[str, Any]) -> None:
             wf.writeframes(pcm.tobytes())
 
 
+def synth_kitten(text: str, out_raw: Path, spk_cfg: Dict[str, Any], base_dir: Optional[Path] = None) -> None:
+    """Synthesize English/multilingual audio with Kitten-TTS 2 (1.7B).
+
+    - Uses `kittenml.KittenTTS("KittenML/kitten-tts-2")` when `kitten_ref` points to a raw audio clip for zero-shot cloning.
+    - Uses fast C++ `kitten_tts_cpp.KittenTTS` when using any built-in or prepared voice (`kitten_voice`, e.g. Frank/Victor/Laurence).
+    """
+    import os
+    emotion = str(spk_cfg.get("kitten_emotion", "")).strip()
+    spoken_text = text.strip()
+    if emotion and not spoken_text.startswith("["):
+        spoken_text = f"[{emotion}] {spoken_text}"
+
+    preset = str(spk_cfg.get("kitten_preset", "expressive"))
+    ref_raw = spk_cfg.get("kitten_ref")
+    ref_path: Optional[Path] = None
+    if ref_raw:
+        cand = Path(str(ref_raw)).expanduser()
+        if not cand.is_absolute() and base_dir is not None:
+            cand = (base_dir / cand).resolve()
+        if cand.exists():
+            ref_path = cand
+        else:
+            raise SystemExit(f"Kitten-TTS 2 reference audio not found: {cand}")
+
+    # Mode 1: Raw WAV zero-shot voice cloning via kittenml (PyTorch)
+    if ref_path is not None:
+        import soundfile as sf  # type: ignore
+        from kittenml import KittenTTS as PyKittenTTS  # type: ignore
+
+        weights = str(spk_cfg.get("kitten_weights", "emb4"))
+        cache_key = f"py:{weights}"
+        engines = getattr(synth_kitten, "_engines", {})
+        tts = engines.get(cache_key)
+        if tts is None:
+            tts = PyKittenTTS("KittenML/kitten-tts-2", cache_dir=str(kitten_cache_dir()), weights=weights)
+            engines[cache_key] = tts
+            setattr(synth_kitten, "_engines", engines)
+
+        kwargs: Dict[str, Any] = {"reference": str(ref_path), "preset": preset}
+        ref_text = str(spk_cfg.get("kitten_ref_text", "")).strip()
+        if ref_text:
+            kwargs["reference_text"] = ref_text
+        audio = tts.generate(spoken_text, **kwargs)
+        sf.write(str(out_raw), audio, tts.sample_rate)
+        return
+
+    # Mode 2: Fast C++ CPU inference via kitten_tts_cpp (built-in or prepared cloned voice)
+    voice = str(spk_cfg.get("kitten_voice") or "Frank").strip()
+    decoder = str(spk_cfg.get("kitten_decoder") or "student_w4").strip()
+    threads = int(spk_cfg.get("kitten_threads") or max(4, min(8, os.cpu_count() or 8)))
+    if has_module("kitten_tts_cpp"):
+        from kitten_tts_cpp import KittenTTS as CppKittenTTS  # type: ignore
+
+        cache_key = f"cpp:{decoder}:{threads}"
+        engines = getattr(synth_kitten, "_engines", {})
+        tts = engines.get(cache_key)
+        if tts is None:
+            cdir = kitten_cache_dir()
+            cdir.mkdir(parents=True, exist_ok=True)
+            tts = CppKittenTTS("KittenML/kitten-tts-2", cache_dir=str(cdir), decoder=decoder, threads=threads)
+            engines[cache_key] = tts
+            setattr(synth_kitten, "_engines", engines)
+        tts.generate_to_file(spoken_text, str(out_raw), voice=voice, preset=preset)
+        return
+
+    # Fallback: kittenml built-in voice
+    import soundfile as sf  # type: ignore
+    from kittenml import KittenTTS as PyKittenTTS  # type: ignore
+
+    weights = str(spk_cfg.get("kitten_weights", "emb4"))
+    engines = getattr(synth_kitten, "_engines", {})
+    tts = engines.get(f"py:{weights}")
+    if tts is None:
+        tts = PyKittenTTS("KittenML/kitten-tts-2", cache_dir=str(kitten_cache_dir()), weights=weights)
+        engines[f"py:{weights}"] = tts
+        setattr(synth_kitten, "_engines", engines)
+    audio = tts.generate(spoken_text, voice=voice, preset=preset)
+    sf.write(str(out_raw), audio, tts.sample_rate)
+
+
 def synth_qwen3_mlx(text: str, out_raw: Path, spk_cfg: Dict[str, Any], api_url: Optional[str]) -> None:
     if api_url:
         payload = json.dumps({
@@ -301,7 +404,7 @@ def synth_macos(text: str, out_raw: Path, spk_cfg: Dict[str, Any], lang: str = "
 def main() -> None:
     ap = argparse.ArgumentParser(description="Multi-provider TTS generator for motion-comic-film")
     ap.add_argument("project", help="Path to motion-comic project directory")
-    ap.add_argument("--provider", default="auto", choices=["auto", "vieneu", "kokoro", "qwen3-mlx", "edge", "macos"])
+    ap.add_argument("--provider", default="auto", choices=["auto", "vieneu", "kokoro", "kitten", "qwen3-mlx", "edge", "macos"])
     ap.add_argument("--lang", default=None, choices=["vi", "en"], help="Override episode language (auto-detected from project.json / novel.json)")
     ap.add_argument("--api-url", default=None, help="Optional local HTTP endpoint for VieNeu-TTS or Qwen3-TTS server")
     ap.add_argument("--force", action="store_true", help="Regenerate existing voice/<id>.wav files")
@@ -322,12 +425,20 @@ def main() -> None:
     speakers = voices_cfg.get("speakers", {})
 
     lang = detect_episode_language(E, args.lang)
-    provider = detect_provider(args.provider, args.api_url, lang=lang)
-    # Auto-delegate to dedicated VieNeu venv if system python lacks `vieneu`
+    preferred = args.provider
+    if preferred == "auto" and isinstance(voices_cfg.get("provider"), str) and voices_cfg["provider"].strip():
+        preferred = voices_cfg["provider"].strip().lower()
+    provider = detect_provider(preferred, args.api_url, lang=lang)
+    # Auto-delegate to dedicated VieNeu or Kitten venv if current python lacks the package
     if provider == "vieneu" and not args.api_url and not has_module("vieneu"):
         vpy = find_vieneu_python()
         if vpy is not None:
             res = subprocess.run([str(vpy), str(Path(__file__).resolve()), *sys.argv[1:]])
+            sys.exit(res.returncode)
+    if provider == "kitten" and not (has_module("kitten_tts_cpp") or has_module("kittenml")):
+        kpy = find_kitten_python()
+        if kpy is not None:
+            res = subprocess.run([str(kpy), str(Path(__file__).resolve()), *sys.argv[1:]])
             sys.exit(res.returncode)
     E.voice_dir.mkdir(parents=True, exist_ok=True)
     E.out_dir.mkdir(parents=True, exist_ok=True)
@@ -354,6 +465,8 @@ def main() -> None:
             synth_vieneu(item["text"], raw, spk_cfg, args.api_url)
         elif provider == "kokoro":
             synth_kokoro(item["text"], raw, spk_cfg)
+        elif provider == "kitten":
+            synth_kitten(item["text"], raw, spk_cfg, base_dir=E.cast_dir)
         elif provider == "qwen3-mlx":
             synth_qwen3_mlx(item["text"], raw, spk_cfg, args.api_url)
         elif provider == "edge":
